@@ -1,0 +1,77 @@
+import { isTauri, invoke } from '@tauri-apps/api/core';
+import { createNotebook, createPage, PAGE_WIDTH, PAGE_HEIGHT, type Notebook, type Page } from './model';
+import { renderPage } from './render';
+
+export async function saveFile(bytes: Uint8Array, filename: string, mime: string): Promise<boolean> {
+  if (isTauri()) {
+    if (/android/i.test(navigator.userAgent)) {
+      await invoke('share_export', { bytes: Array.from(bytes), filename, mime });
+      return true;
+    }
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    const { writeFile } = await import('@tauri-apps/plugin-fs');
+    const path = await save({ defaultPath: filename, filters: [{ name: mime === 'application/pdf' ? 'PDF document' : 'Notetaker export', extensions: [filename.split('.').pop()!] }] });
+    if (!path) return false;
+    await writeFile(path, bytes); return true;
+  }
+  const blob = new Blob([new Uint8Array(bytes).buffer], { type: mime });
+  const url = URL.createObjectURL(blob), anchor = document.createElement('a');
+  anchor.href = url; anchor.download = filename; anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return true;
+}
+export const safeFilename = (name: string) => name.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'Notebook';
+export async function exportPng(page: Page, title: string) {
+  await document.fonts.ready;
+  const canvas = document.createElement('canvas'); await renderPage(canvas, page, 1.5);
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Unable to export this page.')), 'image/png'));
+  return saveFile(new Uint8Array(await blob.arrayBuffer()), `${safeFilename(title)}.png`, 'image/png');
+}
+export async function exportPdf(notebook: Notebook, progress: (message: string) => void) {
+  const { jsPDF } = await import('jspdf'); await document.fonts.ready;
+  const pdf = new jsPDF({ unit: 'pt', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true });
+  for (let i = 0; i < notebook.pages.length; i++) {
+    progress(`Exporting page ${i + 1} of ${notebook.pages.length}…`);
+    const canvas = document.createElement('canvas'); await renderPage(canvas, notebook.pages[i], 1.5);
+    if (i) pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    pdf.addImage(canvas.toDataURL('image/jpeg', .92), 'JPEG', 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    canvas.width = 0; canvas.height = 0;
+  }
+  return saveFile(new Uint8Array(pdf.output('arraybuffer')), `${safeFilename(notebook.title)}.pdf`, 'application/pdf');
+}
+export async function imagePage(file: File): Promise<Page> {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Choose an image smaller than 20 MB.');
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas'); canvas.width = PAGE_WIDTH; canvas.height = PAGE_HEIGHT;
+  const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+  const scale = Math.min(PAGE_WIDTH / bitmap.width, PAGE_HEIGHT / bitmap.height);
+  const width = bitmap.width * scale, height = bitmap.height * scale;
+  ctx.drawImage(bitmap, (PAGE_WIDTH - width) / 2, (PAGE_HEIGHT - height) / 2, width, height); bitmap.close();
+  return { ...createPage('blank'), background: canvas.toDataURL('image/jpeg', .92) };
+}
+export async function importPdf(file: File, progress: (message: string) => void): Promise<Notebook> {
+  if (file.size > 30 * 1024 * 1024) throw new Error('Choose a PDF smaller than 30 MB.');
+  const pdfjs = await import('pdfjs-dist');
+  const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/' });
+  const pdf = await loadingTask.promise;
+  try {
+    if (pdf.numPages > 50) throw new Error('This first version supports PDFs up to 50 pages.');
+    const notebook = createNotebook(file.name.replace(/\.pdf$/i, ''), '#6b8fad', 'blank'); notebook.pages = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      progress(`Importing page ${i} of ${pdf.numPages}…`);
+      const source = await pdf.getPage(i); const viewport = source.getViewport({ scale: 1 });
+      const fit = Math.min(PAGE_WIDTH * 1.5 / viewport.width, PAGE_HEIGHT * 1.5 / viewport.height);
+      const fitted = source.getViewport({ scale: fit });
+      const raw = document.createElement('canvas'); raw.width = Math.ceil(fitted.width); raw.height = Math.ceil(fitted.height);
+      await source.render({ canvas: raw, viewport: fitted }).promise;
+      const canvas = document.createElement('canvas'); canvas.width = PAGE_WIDTH * 1.5; canvas.height = PAGE_HEIGHT * 1.5;
+      const ctx = canvas.getContext('2d')!; ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(raw, (canvas.width - raw.width) / 2, (canvas.height - raw.height) / 2);
+      notebook.pages.push({ ...createPage('blank'), background: canvas.toDataURL('image/jpeg', .92) });
+      source.cleanup(); raw.width = 0; canvas.width = 0;
+    }
+    return notebook;
+  } finally { await loadingTask.destroy(); }
+}
