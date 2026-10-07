@@ -1,6 +1,22 @@
 <script lang="ts">
   let { name, size = 22, stroke = 1.7 }: { name: string; size?: number; stroke?: number } = $props();
   const paths: Record<string, string> = {
+    brush: 'm15 3 6 4-9 10-4-4Z M8 13c-5-1-6 3-5 8 5 1 9-1 9-4',
+    laser: 'm13 2-9 12h7l-1 8 10-13h-7Z',
+    sticky: 'M4 3h16v12l-5 6H4Z M15 21v-6h5',
+    sticker: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M8 9h.01 M16 9h.01 M7 14c2 5 8 5 10 0',
+    table: 'M3 4h18v16H3Z M3 9h18 M3 14h18 M10 9v11 M16 9v11',
+    tape: 'm5 5 3 2 3-2 3 2 3-2 2 14-3-2-3 2-3-2-3 2Z',
+    eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
+    moon: 'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',
+    sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1 1 M18 18l1 1 M5 19l1-1 M18 6l1-1',
+    sliders: 'M3 6h9 M17 6h4 M3 12h3 M11 12h10 M3 18h12 M20 18h1 M12 3v6 M6 9v6 M15 15v6',
+    up: 'm6 15 6-6 6 6',
+    copy: 'M8 8h13v13H8Z M4 16H3V3h13v1',
+    paste: 'M9 5H5v16h14V5h-4 M9 3h6v4H9Z',
+    width: 'M3 6v12 M21 6v12 M3 12h18 M7 9l-4 3 4 3 M17 9l4 3-4 3',
+    triangle: 'M12 3 22 21H2Z',
+    arrowshape: 'M3 21 21 3 M10 3h11v11',
     pen: 'm16 3 5 5-12 12-6 1 1-6Z M14 5l5 5 M4 17l3 3',
     highlighter: 'm15 3 6 6-9 9-6-6Z M6 12l-3 7 2 2 7-3 M3 22h10',
     eraser: 'm16 3 6 6-11 12H7l-5-5Z M8 10l8 8 M11 21h11',

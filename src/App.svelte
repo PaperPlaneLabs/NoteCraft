@@ -7,10 +7,12 @@
   import { seedLibrary } from './lib/seed';
   import { clone, uid, createNotebook, validateLibrary, type Library } from './lib/model';
   import { imagePage, importPdf, saveFile } from './lib/files';
+  import { preferences, isDark, loadPreferences, savePreferences } from './lib/preferences.svelte';
 
   let library = $state<Library>(seedLibrary());
   let activeId = $state('');
   let ready = $state(false);
+  let preferencesReady = $state(false);
   let loadError = $state('');
   let saveState = $state('Saved on device');
   let toast = $state('');
@@ -27,13 +29,21 @@
     catch (e) { loadError = e instanceof Error ? e.message : String(e); }
   }
   onMount(() => {
+    loadPreferences(); preferencesReady = true;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const themeChanged = () => preferences.systemDark = media.matches;
+    themeChanged(); media.addEventListener('change', themeChanged);
     void hydrate();
     window.history.replaceState(null, '');
     const pop = (event: PopStateEvent) => activeId = event.state?.notebookId || '';
     window.addEventListener('popstate', pop);
     const flush = () => { if (document.visibilityState === 'hidden' && ready && !loadError) void saveLibrary(clone(library)).catch(() => {}); };
     document.addEventListener('visibilitychange', flush);
-    return () => { document.removeEventListener('visibilitychange', flush); window.removeEventListener('popstate', pop); clearTimeout(toastTimer); };
+    return () => { media.removeEventListener('change', themeChanged); document.removeEventListener('visibilitychange', flush); window.removeEventListener('popstate', pop); clearTimeout(toastTimer); };
+  });
+  $effect(() => {
+    document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
+    if (preferencesReady) savePreferences();
   });
   $effect(() => {
     if (!ready || loadError) return;
@@ -57,7 +67,7 @@
         if (file.size > 100 * 1024 * 1024) throw new Error('Choose a backup smaller than 100 MB.');
         const backup = validateLibrary(JSON.parse(await file.text()));
         const imported = clone(backup.notebooks);
-        imported.forEach(n => { n.id = uid(); n.pages.forEach(p => { p.id = uid(); p.strokes.forEach(s => s.id = uid()); p.texts.forEach(t => t.id = uid()); }); });
+        imported.forEach(n => { n.id = uid(); n.pages.forEach(p => { p.id = uid(); p.strokes.forEach(s => s.id = uid()); p.texts.forEach(t => t.id = uid()); p.objects?.forEach(o => o.id = uid()); }); });
         library.notebooks.push(...imported); library.folders = [...new Set([...library.folders, ...backup.folders])];
         message(`${imported.length} notebooks imported. Your existing notes are safe.`);
       }

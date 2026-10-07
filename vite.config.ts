@@ -10,7 +10,8 @@ export default defineConfig({
     strictPort: true,
     host: host || '0.0.0.0',
     hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
-    watch: { ignored: ['**/src-tauri/**'] },
+    // Windows file notifications can miss editor replacements on another drive.
+    watch: { usePolling: process.platform === 'win32', interval: 250, ignored: ['**/src-tauri/**', '**/artifacts/**', '**/public/pdfjs/**'] },
   },
   build: { target: 'es2022' },
 });

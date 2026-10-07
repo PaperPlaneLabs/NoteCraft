@@ -1,5 +1,5 @@
 import { isTauri, invoke } from '@tauri-apps/api/core';
-import { createNotebook, createPage, PAGE_WIDTH, PAGE_HEIGHT, type Notebook, type Page } from './model';
+import { createNotebook, createPage, uid, PAGE_WIDTH, PAGE_HEIGHT, type Notebook, type Page, type PageObject } from './model';
 import { renderPage } from './render';
 
 export async function saveFile(bytes: Uint8Array, filename: string, mime: string): Promise<boolean> {
@@ -48,6 +48,16 @@ export async function imagePage(file: File): Promise<Page> {
   const width = bitmap.width * scale, height = bitmap.height * scale;
   ctx.drawImage(bitmap, (PAGE_WIDTH - width) / 2, (PAGE_HEIGHT - height) / 2, width, height); bitmap.close();
   return { ...createPage('blank'), background: canvas.toDataURL('image/jpeg', .92) };
+}
+export async function imageObject(file: File): Promise<PageObject> {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Choose an image smaller than 20 MB.');
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+  const fit = Math.min(400 / canvas.width, 500 / canvas.height);
+  const width = canvas.width * fit, height = canvas.height * fit;
+  return { id: uid(), kind: 'image', x: (PAGE_WIDTH - width) / 2, y: 100, width, height, source: canvas.toDataURL('image/png') };
 }
 export async function importPdf(file: File, progress: (message: string) => void): Promise<Notebook> {
   if (file.size > 30 * 1024 * 1024) throw new Error('Choose a PDF smaller than 30 MB.');

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ThemeButton from './ThemeButton.svelte';
+  import { preferences } from './preferences.svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import PagePreview from './PagePreview.svelte';
@@ -28,7 +30,7 @@
     return library.notebooks.filter(n => (filter === 'trash' ? n.deleted : !n.deleted)
       && (filter !== 'favorites' || n.favorite)
       && (nav.some(item => item.id === filter) || n.folder === filter)
-      && (!query || n.title.toLowerCase().includes(query) || n.pages.some(p => p.texts.some(t => t.text.toLowerCase().includes(query)))))
+      && (!query || n.title.toLowerCase().includes(query) || n.pages.some(p => p.texts.some(t => t.text.toLowerCase().includes(query)) || p.objects?.some(o => o.kind === 'sticky' ? o.text.toLowerCase().includes(query) : o.kind === 'table' && o.cells.flat().some(cell => cell.toLowerCase().includes(query))))))
       .sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title) : b.updated - a.updated);
   });
   function create() {
@@ -71,6 +73,7 @@
     </div>
   </aside>
   <main class="library-main">
+    <div class="library-theme"><ThemeButton/></div>
     <header class="library-topbar"><div class="tablet-brand"><img src="/icon.svg" alt="" width="28"/><strong>Notetaker</strong></div><span class="library-breadcrumb">My workspace <Icon name="chevron" size={14}/> {heading}</span><label class="search-field"><Icon name="search" size={19}/><input aria-label="Search notes" placeholder="Search your notes" bind:value={search}/>{#if search}<button class="icon-button small" aria-label="Clear search" onclick={() => search = ''}><Icon name="close" size={16}/></button>{/if}</label></header>
     <div class="library-content">
       <div class="library-title-row"><div><div class="eyebrow">YOUR SPACE TO THINK</div><h1>{heading}</h1><p>{filter === 'trash' ? 'A second chance for your notes. Restore them whenever you like.' : 'A thought, a sketch, a fresh page. It all starts here.'}</p></div><div class="library-actions"><button class="secondary-button" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={18}/><span>Import</span></button><button class="primary-button" onclick={() => { title = ''; folder = library.folders.includes(filter) ? filter : ''; createOpen = true; }}><Icon name="plus" size={20}/><span>New notebook</span></button></div></div>
@@ -114,9 +117,10 @@
 {/if}
 {#if settingsOpen}
   <Modal title="Your notes, your device" onclose={() => settingsOpen = false}>
+    <div class="settings-section"><h3>Appearance</h3><div class="segmented-control">{#each ['light','dark','system'] as value}<button class:chosen={preferences.theme === value} onclick={() => preferences.theme = value as typeof preferences.theme}>{value}</button>{/each}</div></div>
     <div class="settings-info"><Icon name="book" size={28}/><p>Notebooks save automatically on this device. Export a backup to keep an extra copy or move them to another device.</p></div>
     <button class="secondary-button full-width" disabled={busy} onclick={onbackup}><Icon name="export" size={19}/>Export all notebooks</button>
     <button class="secondary-button full-width" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={19}/>Import a backup or PDF</button>
-    <p class="fine-print">Notetaker 0.1 · Works offline<br/>Search finds notebook titles and typed text. Handwriting recognition and cloud sync are future features.</p>
+    <p class="fine-print">Notetaker 0.2 · Works offline<br/>Search finds notebook titles, typed text, sticky notes and table cells. Handwriting recognition and cloud sync are future features.</p>
   </Modal>
 {/if}

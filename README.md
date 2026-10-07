@@ -48,6 +48,20 @@ Windows requires MSVC Build Tools and WebView2. Exports use the native save dial
 - Image and PDF import; PNG and multipage PDF export.
 - Automatic offline persistence and notebook backup import/export.
 
+## Tablet toolbar update (0.2)
+
+The toolbar now uses floating capsules inspired by the supplied Notewise reference. On smaller tablets, swipe the tool row to reach every tool. Undo and redo stay visible. The toolbar can collapse or move to the bottom through **Tools & appearance**.
+
+- Brush and calligraphy pen tips, a fading laser pointer, more shapes, fill, opacity, smoothing, and separate remembered colours and widths for each drawing tool.
+- Partial ink erasing, whole-stroke erasing, highlighter-only erasing, and an option to erase all object types.
+- Images placed on the page, editable sticky notes and tables, eight vector stickers, and study tape. Tape hides content; tap it with Pan or Reading mode to reveal it.
+- Lasso selects ink, text and objects. Drag to move, resize with − / +, duplicate, cut, copy, paste, or delete. The notebook clipboard keeps the last ten selections until the editor closes.
+- Notebook search finds typed text, sticky-note text and table cells. Reading mode uses the stylus and fingers to pan without drawing.
+- Light, dark and system themes, with optional paper dimming. Preferences persist on the device. Paper dimming affects viewing only; the saved/exported colours stay intact.
+- Zoom menu with **Fit page to screen**, **Fit width**, 50%, **80%**, 100%, 125%, 150%, 200%, a slider, and custom values from 20–400%. 100% means the logical 820 px page width. Fit modes recalculate on tablet rotation and sidebar changes; manual zoom stays fixed.
+
+Old notebook backups remain compatible. New objects are editable in backups and included in PNG/PDF exports. The current version still lacks OCR, searchable imported PDF text, native low-latency ink/palm rejection, audio recording, cloud sync, advanced object rotation/cropping, and full Notewise parity.
+
 PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. The physical tablet ink experience still needs hardware testing.
 
 ## Checks
