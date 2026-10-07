@@ -4,15 +4,72 @@ import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import App from './App.svelte';
 import { loadLibrary } from './lib/storage';
+import { pageDimensions } from './lib/templates';
 
 beforeAll(() => {
   // A DOM-level behaviour check, not a visual or physical stylus test.
   Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: vi.fn().mockResolvedValue([]) }, configurable: true });
-  const context = { ...Object.fromEntries(['translate', 'scale', 'setTransform', 'clearRect', 'fillRect', 'drawImage', 'save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'arc', 'ellipse', 'rect', 'strokeRect', 'setLineDash', 'fillText'].map(name => [name, vi.fn()])), measureText: (s: string) => ({ width: s.length * 10 }) };
+  const context = { ...Object.fromEntries(['clip', 'translate', 'scale', 'setTransform', 'clearRect', 'fillRect', 'drawImage', 'save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'arc', 'ellipse', 'rect', 'strokeRect', 'setLineDash', 'fillText'].map(name => [name, vi.fn()])), measureText: (s: string) => ({ width: s.length * 10 }) };
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => context as unknown as CanvasRenderingContext2D);
   HTMLCanvasElement.prototype.setPointerCapture = vi.fn();
 });
 afterEach(cleanup);
+
+it('previews templates without saving, applies to all pages, undoes independently, and inherits new paper', async () => {
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Template integration' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  await screen.findByRole('button', { name: 'Template integration' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+  const canvas = screen.getByTestId('ink-canvas');
+  canvas.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 820, bottom: 1160, width: 820, height: 1160, toJSON: () => ({}) });
+  await fireEvent.pointerDown(canvas, { clientX: 70, clientY: 90, pointerType: 'mouse', pointerId: 4, button: 0 });
+  await fireEvent.input(screen.getByPlaceholderText("Write what's on your mind…"), { target: { value: 'Keep this annotation' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Add to page' }));
+  const savedNote = async () => (await loadLibrary())?.notebooks.find(n => n.title === 'Template integration');
+  await waitFor(async () => expect((await savedNote())?.pages[1].texts).toHaveLength(1));
+  const before = (await savedNote())!;
+  await fireEvent.click(screen.getByRole('button', { name: 'Page template' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Black paper' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Template Cornell A' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+  expect(await savedNote()).toEqual(before);
+  await fireEvent.click(screen.getByRole('button', { name: 'Page template' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Black paper' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Template Cornell A' }));
+  await fireEvent.change(screen.getByRole('combobox', { name: 'Page size' }), { target: { value: 'a5' } });
+  await fireEvent.input(screen.getByRole('slider', { name: 'Template density' }), { target: { value: '7' } });
+  await fireEvent.input(screen.getByRole('slider', { name: 'Template line width' }), { target: { value: '8' } });
+  await fireEvent.change(screen.getByRole('combobox', { name: 'Apply template to' }), { target: { value: 'all' } });
+  expect((screen.getByRole('combobox', { name: 'Apply template to' }) as HTMLSelectElement).value).toBe('all');
+  await fireEvent.click(screen.getByRole('button', { name: 'Apply template' }));
+  expect(screen.getByRole('status').textContent).toContain('Template applied to all 2 pages');
+  await waitFor(async () => {
+    const note = (await savedNote())!;
+    for (const p of note.pages) expect(p).toMatchObject({ paper: 'cornell-a', color: '#000000', format: 'a5', density: 7, lineWidth: 8 });
+    expect(note.pages[1].texts[0].text).toBe('Keep this annotation');
+    expect(pageDimensions(note.pages[1])).toEqual({ width: 580, height: 820 });
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(async () => expect((await savedNote())?.pages[1]).toEqual(before.pages[1]));
+  expect((await savedNote())?.pages[0].paper).toBe('cornell-a');
+  await fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
+  await fireEvent.click(screen.getByRole('button', { name: '80%' }));
+  expect((document.querySelector('.paper-sheet') as HTMLElement).style.width).toBe('464px');
+  await waitFor(async () => {
+    const note = (await savedNote())!;
+    expect(note.pages).toHaveLength(3); expect(note.pages[2]).toMatchObject({ paper: 'cornell-a', color: '#000000', format: 'a5', density: 7, lineWidth: 8, texts: [] });
+  });
+  cleanup(); render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Template integration' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Page template' }));
+  expect((screen.getByRole('button', { name: 'Black paper' })).getAttribute('aria-pressed')).toBe('true');
+  expect((screen.getByRole('combobox', { name: 'Page size' }) as HTMLSelectElement).value).toBe('a5');
+});
 
 it('creates a notebook, adds a page and text, undoes/redoes, and persists across remount', async () => {
   render(App);

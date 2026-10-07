@@ -58,11 +58,19 @@ The toolbar now uses floating capsules inspired by the supplied Notewise referen
 - Lasso selects ink, text and objects. Drag to move, resize with − / +, duplicate, cut, copy, paste, or delete. The notebook clipboard keeps the last ten selections until the editor closes.
 - Notebook search finds typed text, sticky-note text and table cells. Reading mode uses the stylus and fingers to pan without drawing.
 - Light, dark and system themes, with optional paper dimming. Preferences persist on the device. Paper dimming affects viewing only; the saved/exported colours stay intact.
-- Zoom menu with **Fit page to screen**, **Fit width**, 50%, **80%**, 100%, 125%, 150%, 200%, a slider, and custom values from 20–400%. 100% means the logical 820 px page width. Fit modes recalculate on tablet rotation and sidebar changes; manual zoom stays fixed.
+- Zoom menu with **Fit page to screen**, **Fit width**, 50%, **80%**, 100%, 125%, 150%, 200%, a slider, and custom values from 20–400%. 100% uses the selected page format's logical size (820 px wide for portrait A4). Fit modes recalculate on tablet rotation, page size and sidebar changes; manual zoom stays fixed.
 
 Old notebook backups remain compatible. New objects are editable in backups and included in PNG/PDF exports. The current version still lacks OCR, searchable imported PDF text, native low-latency ink/palm rejection, audio recording, cloud sync, advanced object rotation/cropping, and full Notewise parity.
 
 PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. The physical tablet ink experience still needs hardware testing.
+
+## Saved page templates (0.3)
+
+Open **Page template** from the footer or notebook menu. A live preview and categorized gallery offer 12 patterns: Blank, Rule, Grid, Dot, Hexagonal Grid, Cornell A/B, Legal, Engineering Grid, Music Score, Guitar Tablature and Guitar Score. Paper colour is independent of the interface theme; white, cream, sand, blue, charcoal, black and arbitrary colours are available. Density, line width and automatic/custom line colours are saved per page.
+
+Choose A4, A5, Letter, Legal or Square, in portrait or landscape. These sizes control the canvas, zoom fitting, previews and the physical page dimensions of PDF exports. 100% uses the selected format's logical canvas dimensions (820 px wide for portrait A4). Optional proportional fitting keeps existing ink, text and objects within a new page size.
+
+Apply to the current page or all existing pages; each page has its own undo history. New pages inherit the current page's complete template without its annotations. Changes remain a draft until **Apply template**. Custom backgrounds accept PNG/JPEG/WebP images or the first page of a PDF, with fit/fill options. Existing imported backgrounds can be preserved when applying built-in paper. Template data is included in notebook backups; older backups still load.
 
 ## Checks
 

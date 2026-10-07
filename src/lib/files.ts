@@ -1,6 +1,7 @@
 import { isTauri, invoke } from '@tauri-apps/api/core';
 import { createNotebook, createPage, uid, PAGE_WIDTH, PAGE_HEIGHT, type Notebook, type Page, type PageObject } from './model';
 import { renderPage } from './render';
+import { pageMillimeters } from './templates';
 
 export async function saveFile(bytes: Uint8Array, filename: string, mime: string): Promise<boolean> {
   if (isTauri()) {
@@ -29,12 +30,14 @@ export async function exportPng(page: Page, title: string) {
 }
 export async function exportPdf(notebook: Notebook, progress: (message: string) => void) {
   const { jsPDF } = await import('jspdf'); await document.fonts.ready;
-  const pdf = new jsPDF({ unit: 'pt', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true });
+  const first = pageMillimeters(notebook.pages[0]);
+  const pdf = new jsPDF({ unit: 'mm', format: first, orientation: first[0] > first[1] ? 'landscape' : 'portrait', compress: true });
   for (let i = 0; i < notebook.pages.length; i++) {
     progress(`Exporting page ${i + 1} of ${notebook.pages.length}…`);
     const canvas = document.createElement('canvas'); await renderPage(canvas, notebook.pages[i], 1.5);
-    if (i) pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    pdf.addImage(canvas.toDataURL('image/jpeg', .92), 'JPEG', 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+    const [width, height] = pageMillimeters(notebook.pages[i]);
+    if (i) pdf.addPage([width, height], width > height ? 'landscape' : 'portrait');
+    pdf.addImage(canvas.toDataURL('image/jpeg', .92), 'JPEG', 0, 0, width, height);
     canvas.width = 0; canvas.height = 0;
   }
   return saveFile(new Uint8Array(pdf.output('arraybuffer')), `${safeFilename(notebook.title)}.pdf`, 'application/pdf');
@@ -59,14 +62,34 @@ export async function imageObject(file: File): Promise<PageObject> {
   const width = canvas.width * fit, height = canvas.height * fit;
   return { id: uid(), kind: 'image', x: (PAGE_WIDTH - width) / 2, y: 100, width, height, source: canvas.toDataURL('image/png') };
 }
-export async function importPdf(file: File, progress: (message: string) => void): Promise<Notebook> {
+async function openPdf(file: File) {
   if (file.size > 30 * 1024 * 1024) throw new Error('Choose a PDF smaller than 30 MB.');
   const pdfjs = await import('pdfjs-dist');
   const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/' });
-  const pdf = await loadingTask.promise;
+  return loadingTask;
+}
+export async function templateBackground(file: File): Promise<string> {
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+    const image = await imageObject(file);
+    if (image.kind !== 'image') throw new Error('Unable to read template image.');
+    return image.source;
+  }
+  const task = await openPdf(file);
   try {
+    const pdf = await task.promise, source = await pdf.getPage(1);
+    const original = source.getViewport({ scale: 1 });
+    const viewport = source.getViewport({ scale: Math.min(2, 1800 / Math.max(original.width, original.height)) });
+    const canvas = document.createElement('canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+    await source.render({ canvas, viewport }).promise;
+    const data = canvas.toDataURL('image/png'); source.cleanup(); canvas.width = 0; return data;
+  } finally { await task.destroy(); }
+}
+export async function importPdf(file: File, progress: (message: string) => void): Promise<Notebook> {
+  const loadingTask = await openPdf(file);
+  try {
+    const pdf = await loadingTask.promise;
     if (pdf.numPages > 50) throw new Error('This first version supports PDFs up to 50 pages.');
     const notebook = createNotebook(file.name.replace(/\.pdf$/i, ''), '#6b8fad', 'blank'); notebook.pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {

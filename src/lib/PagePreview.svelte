@@ -6,7 +6,11 @@
   $effect(() => {
     const snapshot = $state.snapshot(page);
     let cancelled = false;
-    document.fonts.ready.then(() => { if (!cancelled && canvas) void renderPage(canvas, snapshot, .4); });
+    document.fonts.ready.then(async () => {
+      if (cancelled || !canvas) return;
+      const buffer = document.createElement('canvas'); await renderPage(buffer, snapshot, .4);
+      if (!cancelled) { canvas.width = buffer.width; canvas.height = buffer.height; canvas.getContext('2d')!.drawImage(buffer, 0, 0); }
+    });
     return () => { cancelled = true; };
   });
 </script>

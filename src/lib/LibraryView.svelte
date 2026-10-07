@@ -104,7 +104,7 @@
       <label class="field-label">Notebook name<input class="form-input" placeholder="Something worth remembering" bind:value={title} maxlength="120" required/></label>
       <label class="field-label">Folder<select class="form-input" bind:value={folder}><option value="">My notebooks</option>{#each library.folders as f}<option value={f}>{f}</option>{/each}</select></label>
       <div class="field-label">Cover colour<div class="cover-options">{#each COVER_COLORS as c}<button type="button" class:selected={cover === c} style:background={c} aria-label={`Cover ${c}`} onclick={() => cover = c}>{#if cover === c}<Icon name="check" size={21}/>{/if}</button>{/each}</div></div>
-      <div class="field-label">Paper style<div class="paper-options">{#each Object.entries(PAPER_LABELS) as [value, label]}<button type="button" class:chosen={paper === value} onclick={() => paper = value as Paper}><span class="paper-swatch" data-paper={value}></span>{label}</button>{/each}</div></div>
+      <div class="field-label">Starting paper<div class="paper-options">{#each ['blank', 'ruled', 'grid', 'dotted'] as value}<button type="button" class:chosen={paper === value} onclick={() => paper = value as Paper}><span class="paper-swatch" data-paper={value}></span>{PAPER_LABELS[value as Paper]}</button>{/each}</div><p class="fine-print">Open Page template in your notebook for education, music, custom backgrounds, colours and sizes.</p></div>
       <button type="submit" class="primary-button full-width"><Icon name="plus" size={18}/>Create notebook</button>
     </form>
   </Modal>
@@ -121,6 +121,6 @@
     <div class="settings-info"><Icon name="book" size={28}/><p>Notebooks save automatically on this device. Export a backup to keep an extra copy or move them to another device.</p></div>
     <button class="secondary-button full-width" disabled={busy} onclick={onbackup}><Icon name="export" size={19}/>Export all notebooks</button>
     <button class="secondary-button full-width" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={19}/>Import a backup or PDF</button>
-    <p class="fine-print">Notetaker 0.2 · Works offline<br/>Search finds notebook titles, typed text, sticky notes and table cells. Handwriting recognition and cloud sync are future features.</p>
+    <p class="fine-print">Notetaker 0.3 · Works offline<br/>Search finds notebook titles, typed text, sticky notes and table cells. Handwriting recognition and cloud sync are future features.</p>
   </Modal>
 {/if}

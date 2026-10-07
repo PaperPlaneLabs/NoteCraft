@@ -1,6 +1,7 @@
 export const PAGE_WIDTH = 820;
 export const PAGE_HEIGHT = 1160;
-export type Paper = 'blank' | 'ruled' | 'grid' | 'dotted';
+export type Paper = 'blank' | 'ruled' | 'grid' | 'dotted' | 'hexagonal' | 'cornell-a' | 'cornell-b' | 'legal' | 'engineering' | 'music' | 'tablature' | 'guitar';
+export type PageFormat = 'a4' | 'a5' | 'letter' | 'legal' | 'square';
 export type Tool = 'pen' | 'brush' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand' | 'laser' | 'image' | 'sticky' | 'sticker' | 'table' | 'tape';
 export type Shape = 'line' | 'rectangle' | 'ellipse' | 'triangle' | 'arrow';
 export type Point = [number, number, number];
@@ -31,7 +32,13 @@ export interface Page {
   color: string;
   strokes: Stroke[];
   texts: TextItem[];
+  format?: PageFormat;
+  landscape?: boolean;
+  density?: number;
+  lineWidth?: number;
+  lineColor?: string;
   background?: string;
+  backgroundFit?: 'contain' | 'cover';
   objects?: PageObject[];
 }
 export const STICKERS = ['star', 'heart', 'check', 'flag', 'lightbulb', 'flower', 'smile', 'bookmark'] as const;
@@ -61,7 +68,11 @@ export interface Library {
 }
 export const COLORS = ['#293444', '#2586ed', '#e55f68', '#edb943', '#579b79', '#9b79cd'];
 export const COVER_COLORS = ['#719c89', '#6b8fad', '#c99785', '#a49bbd', '#d8b969', '#7e8f97'];
-export const PAPER_LABELS: Record<Paper, string> = { blank: 'Blank', ruled: 'Lined', grid: 'Squared', dotted: 'Dotted' };
+export const PAPER_LABELS: Record<Paper, string> = {
+  blank: 'Blank', ruled: 'Rule', grid: 'Grid', dotted: 'Dot', hexagonal: 'Hexagonal Grid',
+  'cornell-a': 'Cornell A', 'cornell-b': 'Cornell B', legal: 'Legal', engineering: 'Engineering Grid',
+  music: 'Music Score', tablature: 'Guitar Tablature', guitar: 'Guitar Score',
+};
 export const uid = () => crypto.randomUUID();
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export function createPage(paper: Paper = 'dotted', color = '#fffefb'): Page {
@@ -87,7 +98,13 @@ export function validateLibrary(value: unknown): Library {
     if (!obj(n) || !text(n.title) || !color(n.color) || !text(n.folder) || !finite(n.updated) || typeof n.favorite !== 'boolean' || typeof n.deleted !== 'boolean' || !Array.isArray(n.pages) || n.pages.length === 0) fail();
     id(n.id);
     for (const p of n.pages) {
-      if (!obj(p) || !['blank', 'ruled', 'grid', 'dotted'].includes(p.paper) || !color(p.color) || !Array.isArray(p.strokes) || !Array.isArray(p.texts) || (p.background !== undefined && !image(p.background)) || (p.objects !== undefined && !Array.isArray(p.objects))) fail();
+      if (!obj(p) || !Object.hasOwn(PAPER_LABELS, p.paper) || !color(p.color) || !Array.isArray(p.strokes) || !Array.isArray(p.texts) || (p.background !== undefined && !image(p.background)) || (p.objects !== undefined && !Array.isArray(p.objects))) fail();
+      if ((p.format !== undefined && !['a4', 'a5', 'letter', 'legal', 'square'].includes(p.format)) ||
+        (p.landscape !== undefined && typeof p.landscape !== 'boolean') ||
+        (p.density !== undefined && (!finite(p.density) || p.density < 1 || p.density > 10)) ||
+        (p.lineWidth !== undefined && (!finite(p.lineWidth) || p.lineWidth < 1 || p.lineWidth > 10)) ||
+        (p.lineColor !== undefined && !color(p.lineColor)) ||
+        (p.backgroundFit !== undefined && !['contain', 'cover'].includes(p.backgroundFit))) fail();
       id(p.id);
       for (const s of p.strokes) {
         if (!obj(s) || !['pen', 'brush', 'highlighter', 'line', 'rectangle', 'ellipse', 'triangle', 'arrow'].includes(s.tool) || !color(s.color) || !finite(s.size) || s.size <= 0 || s.size > 100 || typeof s.pressure !== 'boolean' || !Array.isArray(s.points) || !s.points.length || !s.points.every(pt => Array.isArray(pt) && pt.length === 3 && pt.every(finite)) || (s.opacity !== undefined && (!finite(s.opacity) || s.opacity < 0 || s.opacity > 1)) || (s.smoothing !== undefined && (!finite(s.smoothing) || s.smoothing < 0 || s.smoothing > 1)) || (s.nib !== undefined && !['round', 'calligraphy'].includes(s.nib)) || (s.filled !== undefined && typeof s.filled !== 'boolean')) fail();

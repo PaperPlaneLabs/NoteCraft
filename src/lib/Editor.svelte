@@ -5,7 +5,9 @@
   import ThemeButton from './ThemeButton.svelte';
   import PagePreview from './PagePreview.svelte';
   import NotebookCanvas from './NotebookCanvas.svelte';
-  import { PAPER_LABELS, PAGE_WIDTH, uid, clone, createPage, PageHistory, STICKERS, type Notebook, type Paper, type Page, type Point, type Tool, type Shape, type PageObject, type Sticker } from './model';
+  import TemplatePicker from './TemplatePicker.svelte';
+  import { PAPER_LABELS, uid, clone, PageHistory, STICKERS, type Notebook, type Page, type Point, type Tool, type Shape, type PageObject, type Sticker } from './model';
+  import { pageDimensions, blankPageFrom, applyTemplate, type PageTemplate } from './templates';
   import { exportPdf, exportPng, imageObject } from './files';
   import { preferences, inkFor, isDark } from './preferences.svelte';
   import { clampZoom, fittedZoom, ZOOM_PRESETS, type ZoomMode } from './zoom';
@@ -32,8 +34,9 @@
   const histories = new Map<string, PageHistory>();
   const page = $derived(notebook.pages[pageIndex]);
   const ink = $derived(inkFor(tool));
-  const zoom = $derived(zoomMode === 'custom' ? customZoom : fittedZoom(zoomMode, viewportWidth, viewportHeight));
-  const paperWidth = $derived(PAGE_WIDTH * zoom);
+  const dimensions = $derived(pageDimensions(page));
+  const zoom = $derived(zoomMode === 'custom' ? customZoom : fittedZoom(zoomMode, viewportWidth, viewportHeight, dimensions.width, dimensions.height));
+  const paperWidth = $derived(dimensions.width * zoom);
   const widths = $derived(tool === 'highlighter' ? [12, 24, 40] : tool === 'brush' ? [5, 10, 18] : tool === 'eraser' ? [10, 18, 30] : [2, 4, 7]);
   const tools: { id: Tool; label: string; shortcut?: string }[] = [
     { id: 'hand', label: 'Pan', shortcut: 'V' }, { id: 'lasso', label: 'Lasso', shortcut: 'L' },
@@ -59,12 +62,22 @@
   function undo() { const previous = history().undo(page); if (previous) { notebook.pages[pageIndex] = previous; notebook.updated = Date.now(); historyRevision++; } }
   function redo() { const next = history().redo(page); if (next) { notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; } }
   function changePage(index: number) { pageIndex = index; selectedCount = 0; if (viewport) viewport.scrollTo({ top: 0, left: 0 }); }
-  function addPage() { notebook.pages.push(createPage(page.paper, page.color)); notebook.updated = Date.now(); changePage(notebook.pages.length - 1); }
+  function addPage() { notebook.pages.push(blankPageFrom(page)); notebook.updated = Date.now(); changePage(notebook.pages.length - 1); }
   function duplicatePage() {
     const copy = clone(page); copy.id = uid(); [...copy.strokes, ...copy.texts, ...(copy.objects || [])].forEach(o => o.id = uid());
     notebook.pages.splice(pageIndex + 1, 0, copy); notebook.updated = Date.now(); changePage(pageIndex + 1); menu = false;
   }
-  function setPaper(value: Paper) { const next = clone(page); next.paper = value; commit(next); }
+  function setTemplate(template: PageTemplate, all: boolean, fitContent: boolean, keepBackground: boolean) {
+    const indices = all ? notebook.pages.map((_, index) => index) : [pageIndex];
+    for (const index of indices) {
+      const previous = notebook.pages[index];
+      if (!histories.has(previous.id)) histories.set(previous.id, new PageHistory());
+      histories.get(previous.id)!.record(previous);
+      notebook.pages[index] = applyTemplate(previous, template, fitContent, keepBackground);
+    }
+    notebook.updated = Date.now(); historyRevision++; paperModal = false;
+    onmessage(all ? `Template applied to all ${indices.length} pages. Undo is available on each page.` : 'Page template saved. New pages will use this template.');
+  }
   function chooseTool(value: Tool) {
     if (readOnly) readOnly = false;
     if (tool === value && ['pen', 'brush', 'highlighter', 'eraser', 'shape', 'laser'].includes(value)) { settingsModal = true; return; }
@@ -121,12 +134,13 @@
       if (editId) next.texts = next.texts.map(t => t.id === editId ? value : t); else next.texts.push(value); commit(next);
     } else {
       const previous = page.objects?.find(o => o.id === editId);
-      const frame = previous ? { id: previous.id, x: previous.x, y: previous.y, width: previous.width, height: previous.height } : { id: uid(), x: Math.min(x, 560), y: Math.min(y, 950), width: 240, height: 200 };
+      const frame = previous ? { id: previous.id, x: previous.x, y: previous.y, width: previous.width, height: previous.height } : { id: uid(), x: Math.min(x, dimensions.width - 260), y: Math.min(y, dimensions.height - 220), width: 240, height: 200 };
       let object: PageObject;
       if (objectModal === 'sticky') object = { ...frame, kind: 'sticky', text: textValue, color: stickyColor, fontSize: textSize };
       else if (objectModal === 'sticker') object = { ...frame, width: 80, height: 80, kind: 'sticker', sticker, color: ink.color };
-      else object = { ...frame, width: previous?.width || Math.min(660, tableColumns * 160), height: previous?.height || tableRows * 65, kind: 'table', cells: clone(tableCells), color: preferences.inks.shape.color, fontSize: 18 };
-      object.x = Math.min(object.x, PAGE_WIDTH - object.width - 20);
+      else object = { ...frame, width: previous?.width || Math.min(dimensions.width - 40, tableColumns * 160), height: previous?.height || Math.min(dimensions.height - 40, tableRows * 65), kind: 'table', cells: clone(tableCells), color: preferences.inks.shape.color, fontSize: 18 };
+      object.x = Math.max(20, Math.min(object.x, dimensions.width - object.width - 20));
+      object.y = Math.max(20, Math.min(object.y, dimensions.height - object.height - 20));
       if (editId) { const next = clone(page); next.objects = next.objects?.map(o => o.id === editId ? object : o); commit(next); } else addObject(object);
     }
     objectModal = null; insertPoint = null; editId = '';
@@ -138,7 +152,7 @@
   }
   async function importImage(file: File) {
     exporting = true;
-    try { const object = await imageObject(file); if (insertPoint) { object.x = Math.min(insertPoint[0], PAGE_WIDTH - object.width); object.y = insertPoint[1]; } addObject(object); onmessage('Image added. Drag it with Lasso; use − / + to resize.'); }
+    try { const object = await imageObject(file); object.x = (dimensions.width - object.width) / 2; if (insertPoint) { object.x = Math.min(insertPoint[0], dimensions.width - object.width); object.y = Math.min(insertPoint[1], dimensions.height - object.height); } addObject(object); onmessage('Image added. Drag it with Lasso; use − / + to resize.'); }
     catch (e) { onmessage(e instanceof Error ? e.message : String(e), true); } finally { exporting = false; insertPoint = null; }
   }
   async function jumpToResult(index: number, id: string) { readOnly = false; tool = 'lasso'; changePage(index); await tick(); canvasView?.select([id]); }
@@ -204,7 +218,7 @@
           <button class="icon-button" class:pressed={menu} aria-label="Notebook options" aria-expanded={menu} onclick={() => menu = !menu}><Icon name="more" size={24}/></button>
           {#if menu}<div class="editor-menu">
             <button onclick={() => { clipboardOpen = true; menu = false; }}><Icon name="paste" size={18}/>Notebook clipboard</button>
-            <button onclick={() => { paperModal = true; menu = false; }}><Icon name="palette" size={18}/>Paper & colour</button>
+            <button onclick={() => { paperModal = true; menu = false; }}><Icon name="palette" size={18}/>Page template</button>
             <button onclick={duplicatePage}><Icon name="copy" size={18}/>Duplicate this page</button>
             <button onclick={() => { settingsModal = true; menu = false; }}><Icon name="sliders" size={18}/>Tools & appearance</button>
             <button disabled={exporting} onclick={() => exportDocument('pdf')}><Icon name="export" size={18}/>Export notebook as PDF</button>
@@ -259,6 +273,7 @@
   </div>
   <footer class="editor-footer">
     <div class="page-stepper"><button class="icon-button" aria-label="Previous page" disabled={pageIndex === 0} onclick={() => changePage(pageIndex - 1)}><Icon name="arrow" size={19}/></button><button class="page-count" aria-label="Show pages" onclick={() => showPages = !showPages}>Page <strong>{pageIndex + 1}</strong><span> / {notebook.pages.length}</span></button><button class="icon-button" aria-label="Next page" disabled={pageIndex === notebook.pages.length - 1} onclick={() => changePage(pageIndex + 1)}><Icon name="chevron" size={19}/></button></div>
+    <button class="page-template-button" aria-label="Page template" title="Page template" onclick={() => paperModal = true}><Icon name="palette" size={19}/><span>{PAPER_LABELS[page.paper]}</span></button>
     <button class="input-mode" class:pressed={preferences.stylusOnly} aria-label="Stylus only mode" aria-pressed={preferences.stylusOnly} onclick={() => preferences.stylusOnly = !preferences.stylusOnly}><Icon name="pen" size={17}/><span>{preferences.stylusOnly ? 'Stylus only' : 'Pen & touch'}</span></button>
     <div class="zoom-control">
       <button class="icon-button" aria-label="Zoom out" disabled={zoom <= .2} onclick={() => zoomBy(1 / 1.1)}><Icon name="minus" size={19}/></button>
@@ -278,7 +293,7 @@
   </footer>
 </div>
 <input bind:this={imageInput} type="file" class="hidden-input" accept="image/png,image/jpeg,image/webp" aria-label="Add image" onchange={e => { const file = e.currentTarget.files?.[0]; if (file) void importImage(file); e.currentTarget.value = ''; }}/>
-{#if paperModal}<Modal title="Make it your page" onclose={() => paperModal = false}><div class="field-label">Paper style<div class="paper-options">{#each Object.entries(PAPER_LABELS) as [value, label]}<button class:chosen={page.paper === value} onclick={() => setPaper(value as Paper)}><span class="paper-swatch" data-paper={value}></span>{label}</button>{/each}</div></div><div class="field-label">Page colour<div class="page-colours">{#each ['#fffefb', '#ffffff', '#f7f2e6', '#eff5ef', '#edf4fb', '#252a34'] as c}<button class:chosen={page.color === c} style:background={c} aria-label={'Paper colour ' + c} onclick={() => { const next = clone(page); next.color = c; commit(next); }}>{#if page.color === c}<Icon name="check" size={19}/>{/if}</button>{/each}</div></div><p class="fine-print">Page colours are saved and exported. Dark mode changes the surrounding interface; dim paper is a viewing preference.</p><button class="primary-button full-width" onclick={() => paperModal = false}>Done</button></Modal>{/if}
+{#if paperModal}<TemplatePicker {page} pageCount={notebook.pages.length} onclose={() => paperModal = false} onapply={setTemplate}/>{/if}
 {#if renameModal}<Modal title="Notebook name" onclose={() => renameModal = false}><form onsubmit={e => { e.preventDefault(); notebook.title = title.trim() || 'Untitled notebook'; notebook.updated = Date.now(); renameModal = false; }}><label class="field-label">Name<input class="form-input" bind:value={title} maxlength="120" required/></label><button class="primary-button full-width" type="submit">Save name</button></form></Modal>{/if}
 {#if objectModal}<Modal title={objectModal === 'text' ? 'A thought in words' : objectModal === 'sticky' ? 'Sticky note' : objectModal === 'table' ? 'Table' : 'Choose a sticker'} onclose={() => { objectModal = null; editId = ''; }}><form onsubmit={e => { e.preventDefault(); submitObject(); }}>
   {#if objectModal === 'text' || objectModal === 'sticky'}<label class="field-label">Text<textarea class="form-input" rows="4" bind:value={textValue} placeholder="Write what's on your mind…" maxlength="5000" required={objectModal === 'text'}></textarea></label><div class="text-format-options"><label>Size<select class="form-input" bind:value={textSize}>{#each [18, 20, 24, 28, 36, 48, 64] as s}<option value={s}>{s} px</option>{/each}</select></label>{#if objectModal === 'text'}<label class="checkbox-label"><input type="checkbox" bind:checked={handwriting}/>Handwritten font</label><label class="inline-color-label">Colour<input type="color" aria-label="Text colour" bind:value={preferences.inks.text.color}/></label>{/if}</div>{#if objectModal === 'sticky'}<div class="page-colours">{#each ['#ffeca1', '#ffc6cf', '#cdeacb', '#c8e8ff', '#e3d2ff'] as c}<button type="button" style:background={c} class:chosen={stickyColor === c} aria-label={'Sticky colour ' + c} onclick={() => stickyColor = c}></button>{/each}</div>{/if}

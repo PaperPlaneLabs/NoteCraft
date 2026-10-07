@@ -1,5 +1,8 @@
 import { getStroke } from 'perfect-freehand';
-import { PAGE_WIDTH, PAGE_HEIGHT, type Page, type Stroke, type PageObject } from './model';
+import { type Page, type Stroke, type PageObject } from './model';
+import { drawPaper } from './paper';
+import { pageDimensions } from './templates';
+export { drawPaper } from './paper';
 
 const images = new Map<string, Promise<HTMLImageElement>>();
 let fontReady: Promise<unknown> | undefined;
@@ -13,20 +16,13 @@ export function loadImage(source: string): Promise<HTMLImageElement> {
   }));
   return images.get(source)!;
 }
-export function drawPaper(ctx: CanvasRenderingContext2D, page: Page) {
-  ctx.fillStyle = page.color; ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-  const dark = parseInt(page.color.slice(1, 3), 16) < 100;
-  ctx.strokeStyle = dark ? '#465060' : '#dce2e7'; ctx.lineWidth = .7;
-  if (page.paper === 'ruled' || page.paper === 'grid') {
-    const step = page.paper === 'grid' ? 28 : 36;
-    ctx.beginPath();
-    for (let y = page.paper === 'ruled' ? 80 : 0; y < PAGE_HEIGHT; y += step) { ctx.moveTo(0, y); ctx.lineTo(PAGE_WIDTH, y); }
-    if (page.paper === 'grid') for (let x = 0; x < PAGE_WIDTH; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, PAGE_HEIGHT); }
-    ctx.stroke();
-  } else if (page.paper === 'dotted') {
-    ctx.fillStyle = dark ? '#536173' : '#d3dce4';
-    for (let x = 22; x < PAGE_WIDTH; x += 28) for (let y = 22; y < PAGE_HEIGHT; y += 28) { ctx.beginPath(); ctx.arc(x, y, .85, 0, Math.PI * 2); ctx.fill(); }
-  }
+export function drawBackground(ctx: CanvasRenderingContext2D, image: HTMLImageElement, page: Page) {
+  const { width, height } = pageDimensions(page);
+  if (!page.backgroundFit) { ctx.drawImage(image, 0, 0, width, height); return; }
+  const scale = (page.backgroundFit === 'cover' ? Math.max : Math.min)(width / image.naturalWidth, height / image.naturalHeight);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, width, height); ctx.clip();
+  ctx.drawImage(image, (width - image.naturalWidth * scale) / 2, (height - image.naturalHeight * scale) / 2, image.naturalWidth * scale, image.naturalHeight * scale);
+  ctx.restore();
 }
 export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, complete = true) {
   if (!stroke.points.length) return;
@@ -121,9 +117,10 @@ export async function renderPage(canvas: HTMLCanvasElement, page: Page, scale = 
   const background = page.background ? await loadImage(page.background) : null;
   const objectImages = new Map(await Promise.all((page.objects || []).filter(o => o.kind === 'image').map(async o => [o.id, await loadImage(o.source)] as const)));
   const ctx = canvas.getContext('2d')!;
-  canvas.width = Math.round(PAGE_WIDTH * scale); canvas.height = Math.round(PAGE_HEIGHT * scale);
+  const { width, height } = pageDimensions(page);
+  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
   ctx.scale(scale, scale); drawPaper(ctx, page);
-  if (background) ctx.drawImage(background, 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+  if (background) drawBackground(ctx, background, page);
   for (const o of page.objects || []) if (o.kind !== 'tape') drawObject(ctx, o, objectImages.get(o.id));
   for (const stroke of page.strokes) drawStroke(ctx, stroke);
   for (const text of page.texts) {

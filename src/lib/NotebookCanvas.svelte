@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { clone, uid, PAGE_WIDTH, PAGE_HEIGHT, type Page, type Point, type Stroke, type Shape, type Tool } from './model';
+  import { clone, uid, type Page, type Point, type Stroke, type Shape, type Tool } from './model';
+  import { pageDimensions } from './templates';
   import { renderPage, drawStroke } from './render';
   import { insidePolygon, strokeHit, textHit, objectHit, eraseStroke, textBounds } from './geometry';
   import { selectionBounds, transformSelection, copySelection, pasteSelection, type Clipping } from './selection';
@@ -20,10 +21,11 @@
   let raf = 0, workingVersion = 0, laser: { p: Point; time: number }[] = [], laserTimer: ReturnType<typeof setTimeout>;
   const touches = new Map<number, [number, number]>();
   const effectiveTool = $derived(readOnly ? 'hand' : tool);
+  const dimensions = $derived(pageDimensions(page));
 
   onMount(() => {
     ratio = Math.min(window.devicePixelRatio || 1, 2); base = document.createElement('canvas');
-    canvas.width = PAGE_WIDTH * ratio; canvas.height = PAGE_HEIGHT * ratio;
+    canvas.width = dimensions.width * ratio; canvas.height = dimensions.height * ratio;
     return () => { cancelAnimationFrame(raf); clearTimeout(laserTimer); };
   });
   $effect(() => {
@@ -33,14 +35,14 @@
     document.fonts.ready.then(async () => {
       if (!base || stale) return;
       const buffer = document.createElement('canvas'); await renderPage(buffer, snapshot, ratio);
-      if (!stale) { base = buffer; paint(); }
+      if (!stale) { base = buffer; canvas.width = buffer.width; canvas.height = buffer.height; paint(); }
     });
     return () => { stale = true; };
   });
   $effect(() => { effectiveTool; untrack(() => { selected = []; onselect(0); laser = []; clearTimeout(laserTimer); schedule(); }); });
   function position(event: PointerEvent): Point {
     const rect = canvas.getBoundingClientRect();
-    return [(event.clientX - rect.left) * PAGE_WIDTH / rect.width, (event.clientY - rect.top) * PAGE_HEIGHT / rect.height, event.pointerType === 'pen' ? Math.max(.05, event.pressure) : .5];
+    return [(event.clientX - rect.left) * dimensions.width / rect.width, (event.clientY - rect.top) * dimensions.height / rect.height, event.pointerType === 'pen' ? Math.max(.05, event.pressure) : .5];
   }
   function bounds() { return selectionBounds(working || page, selected); }
   function paint() {
