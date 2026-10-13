@@ -64,6 +64,12 @@ Old notebook backups remain compatible. New objects are editable in backups and 
 
 PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. The physical tablet ink experience still needs hardware testing.
 
+## Scrollable notebook pages (0.3.2)
+
+Notebook pages are stacked vertically. Scroll or pan down to continue onto the next sheet; **Add page** appends a sheet and scrolls to it. The footer shows the page in view, and page thumbnails jump to their position in the same continuous notebook. Previous/next page arrows have been removed.
+
+Each page keeps its own drawings, template and undo history. Only pages near the viewport and an ongoing drawing/pan gesture keep their full-resolution drawing surfaces mounted. Fit modes use the notebook's largest page dimensions so mixed page sizes do not change the zoom as you scroll.
+
 ## Smoother tablet ink (0.3.1)
 
 Pen, brush and highlighter outlines use continuous curves. The notebook canvas redraws at the display resolution when fitting or zooming the page, keeping thin ink sharper on high-resolution tablets. Extreme zoom uses a bounded canvas buffer to limit memory use.

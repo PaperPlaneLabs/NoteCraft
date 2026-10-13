@@ -65,6 +65,11 @@
 .tablet-editor .canvas-viewport{background:var(--workspace);scrollbar-color:var(--border) transparent}
 .tablet-editor .paper-stage{padding:24px;gap:0}
 .tablet-editor .paper-sheet{box-shadow:0 5px 24px #00000015,0 0 0 1px #00000008}
+.tablet-editor .paper-stage.continuous-pages{gap:24px;overflow-anchor:none}
+.notebook-page{flex:0 0 auto;max-width:none}
+.page-label{height:28px;display:flex;align-items:center;font-size:11px;color:var(--secondary);padding:0 2px 8px}
+.page-label.current{color:var(--blue)}
+.notebook-page .paper-sheet{width:100%;overflow:hidden}
 .paper-sheet.dimmed{filter:brightness(.75)}
 .tablet-editor .page-sidebar{background:var(--panel);border-color:var(--border);width:154px}
 .tablet-editor .page-sidebar-heading{font-size:12px;color:var(--secondary)}

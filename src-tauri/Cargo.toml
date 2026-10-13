@@ -1,6 +1,6 @@
 [package]
 name = "notetaker"
-version = "0.3.1"
+version = "0.3.2"
 description = "Tablet-first handwriting notes"
 authors = ["Pintu"]
 edition = "2021"

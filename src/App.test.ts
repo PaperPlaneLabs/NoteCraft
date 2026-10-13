@@ -15,6 +15,61 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
+it('scrolls through stacked pages, commits an in-progress stroke to its own page, and keeps undo per page', async () => {
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Vertical pages' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  await screen.findByRole('button', { name: 'Vertical pages' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+  const viewport = document.querySelector('.canvas-viewport') as HTMLDivElement;
+  Object.defineProperty(viewport, 'clientHeight', { value: 600, configurable: true });
+  viewport.getBoundingClientRect = () => ({ top: 100, bottom: 700, left: 0, width: 868, height: 600 } as DOMRect);
+  viewport.scrollTo = (options?: ScrollToOptions | number, y?: number) => {
+    viewport.scrollTop = typeof options === 'number' ? y || 0 : options?.top || 0;
+    viewport.scrollLeft = typeof options === 'number' ? options : options?.left || 0;
+  };
+  screen.getAllByTestId('notebook-page').forEach((section, index) => {
+    section.getBoundingClientRect = () => ({ top: 124 + index * 1212 - viewport.scrollTop, bottom: 1312 + index * 1212 - viewport.scrollTop } as DOMRect);
+  });
+  viewport.scrollTop = 0; await fireEvent.scroll(viewport);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Show pages' }).textContent).toMatch(/Page\s*1\s*\/\s*3/));
+  const first = screen.getAllByTestId('notebook-page')[0];
+  const canvas = first.querySelector('canvas')!;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'mouse', pointerId: 7, button: 0, buttons: 1, clientX: 70, clientY: 90 });
+  viewport.scrollTop = 2424; await fireEvent.scroll(viewport);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Show pages' }).textContent).toMatch(/Page\s*3\s*\/\s*3/));
+  expect(canvas.isConnected).toBe(true);
+  await fireEvent.pointerMove(canvas, { pointerType: 'mouse', pointerId: 7, buttons: 1, clientX: 90, clientY: 110 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'mouse', pointerId: 7 });
+  const savedNote = async () => (await loadLibrary())?.notebooks.find(n => n.title === 'Vertical pages');
+  await waitFor(async () => {
+    const note = (await savedNote())!;
+    expect(note.pages[0].strokes).toHaveLength(1);
+    expect(note.pages[2].strokes).toHaveLength(0);
+  });
+  await waitFor(() => expect(first.querySelector('canvas')).toBeNull());
+  expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(true);
+  await fireEvent.click(screen.getByRole('button', { name: 'Show pages' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Go to page 1' }));
+  expect(viewport.scrollTop).toBe(0);
+  expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(false);
+  await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(async () => expect((await savedNote())?.pages[0].strokes).toHaveLength(0));
+  viewport.scrollTop = 900; await fireEvent.scroll(viewport);
+  await waitFor(() => expect(screen.getAllByTestId('notebook-page')[1].querySelector('canvas')).toBeTruthy());
+  const secondCanvas = screen.getAllByTestId('notebook-page')[1].querySelector('canvas')!;
+  secondCanvas.getBoundingClientRect = canvas.getBoundingClientRect;
+  await fireEvent.pointerDown(secondCanvas, { pointerType: 'mouse', pointerId: 8, button: 0, buttons: 1, clientX: 150, clientY: 200 });
+  await fireEvent.pointerUp(secondCanvas, { pointerType: 'mouse', pointerId: 8 });
+  await waitFor(async () => expect((await savedNote())?.pages[1].strokes).toHaveLength(1));
+  expect(screen.getByRole('button', { name: 'Show pages' }).textContent).toMatch(/Page\s*2\s*\/\s*3/);
+  await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(async () => expect((await savedNote())?.pages[1].strokes).toHaveLength(0));
+});
+
 it('previews templates without saving, applies to all pages, undoes independently, and inherits new paper', async () => {
   render(App); await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
@@ -59,7 +114,7 @@ it('previews templates without saving, applies to all pages, undoes independentl
   await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
   await fireEvent.click(screen.getByRole('button', { name: '80%' }));
-  expect((document.querySelector('.paper-sheet') as HTMLElement).style.width).toBe('464px');
+  expect((document.querySelector('.notebook-page[data-active="true"]') as HTMLElement).style.width).toBe('464px');
   await waitFor(async () => {
     const note = (await savedNote())!;
     expect(note.pages).toHaveLength(3); expect(note.pages[2]).toMatchObject({ paper: 'cornell-a', color: '#000000', format: 'a5', density: 7, lineWidth: 8, texts: [] });
@@ -79,7 +134,9 @@ it('creates a notebook, adds a page and text, undoes/redoes, and persists across
   await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
   await screen.findByRole('button', { name: 'Tablet smoke test' });
   await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
-  expect((screen.getByRole('button', { name: 'Previous page' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getAllByTestId('notebook-page')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Show pages' }).textContent).toMatch(/Page\s*2\s*\/\s*2/);
+  expect(screen.queryByRole('button', { name: 'Previous page' })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Text' }));
   const canvas = screen.getByTestId('ink-canvas');
   canvas.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 820, bottom: 1160, width: 820, height: 1160, toJSON: () => ({}) });
@@ -102,7 +159,8 @@ it('creates a notebook, adds a page and text, undoes/redoes, and persists across
   await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'Open Tablet smoke test' }));
   await screen.findByRole('button', { name: 'Tablet smoke test' });
-  expect((screen.getByRole('button', { name: 'Next page' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getAllByTestId('notebook-page')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
@@ -140,7 +198,7 @@ it('saves editable sticky notes and tables, searches them, and preserves theme a
   await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
   await fireEvent.click(screen.getByRole('button', { name: '80%' }));
   expect((screen.getByRole('button', { name: 'Zoom options' })).textContent).toContain('80%');
-  expect((document.querySelector('.paper-sheet') as HTMLElement).style.width).toBe('656px');
+  expect((document.querySelector('.notebook-page[data-active="true"]') as HTMLElement).style.width).toBe('656px');
   await fireEvent.click(screen.getByRole('button', { name: 'Fit page to screen' }));
   expect((screen.getByRole('button', { name: 'Zoom options' })).textContent).toContain('Fit page');
   await fireEvent.click(screen.getByRole('button', { name: 'Reading mode' }));

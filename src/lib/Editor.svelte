@@ -4,7 +4,7 @@
   import Modal from './Modal.svelte';
   import ThemeButton from './ThemeButton.svelte';
   import PagePreview from './PagePreview.svelte';
-  import NotebookCanvas from './NotebookCanvas.svelte';
+  import NotebookPages from './NotebookPages.svelte';
   import TemplatePicker from './TemplatePicker.svelte';
   import { PAPER_LABELS, uid, clone, PageHistory, STICKERS, type Notebook, type Page, type Point, type Tool, type Shape, type PageObject, type Sticker } from './model';
   import { pageDimensions, blankPageFrom, applyTemplate, type PageTemplate } from './templates';
@@ -25,18 +25,22 @@
   let textValue = $state(''), textSize = $state(28), handwriting = $state(false), stickyColor = $state('#ffeca1'), sticker = $state<Sticker>('star');
   let tableRows = $state(3), tableColumns = $state(3), tableCells = $state<string[][]>([]);
   let exporting = $state(false), historyRevision = $state(0), eraseMode = $state<'stroke' | 'partial'>('stroke'), eraseTarget = $state<'ink' | 'highlighter' | 'all'>('ink');
-  let viewport: HTMLDivElement, sheet: HTMLDivElement, imageInput: HTMLInputElement;
+  let viewport = $state<HTMLDivElement>(null!);
+  let imageInput: HTMLInputElement;
   let canvasView = $state<{
-    deleteSelection: () => void; copy: () => Clipping; paste: (c: Clipping) => void;
+    deleteSelection: () => void; copy: () => Clipping | undefined; paste: (c: Clipping) => void;
     resizeSelection: (factor: number) => void; editSelection: () => void; select: (ids: string[]) => void;
+    scrollToPage: (index: number) => Promise<void>; sheetAt: (x: number, y: number) => HTMLDivElement | undefined;
   }>();
   let zoomRevision = 0;
   const histories = new Map<string, PageHistory>();
   const page = $derived(notebook.pages[pageIndex]);
   const ink = $derived(inkFor(tool));
   const dimensions = $derived(pageDimensions(page));
-  const zoom = $derived(zoomMode === 'custom' ? customZoom : fittedZoom(zoomMode, viewportWidth, viewportHeight, dimensions.width, dimensions.height));
-  const paperWidth = $derived(dimensions.width * zoom);
+  const notebookSize = $derived.by(() => notebook.pages.reduce((max, p) => {
+    const size = pageDimensions(p); return { width: Math.max(max.width, size.width), height: Math.max(max.height, size.height) };
+  }, { width: 0, height: 0 }));
+  const zoom = $derived(zoomMode === 'custom' ? customZoom : fittedZoom(zoomMode, viewportWidth, viewportHeight, notebookSize.width, notebookSize.height));
   const widths = $derived(tool === 'highlighter' ? [12, 24, 40] : tool === 'brush' ? [5, 10, 18] : tool === 'eraser' ? [10, 18, 30] : [2, 4, 7]);
   const tools: { id: Tool; label: string; shortcut?: string }[] = [
     { id: 'hand', label: 'Pan', shortcut: 'V' }, { id: 'lasso', label: 'Lasso', shortcut: 'L' },
@@ -57,11 +61,11 @@
       ...(p.objects || []).flatMap(o => o.kind === 'sticky' ? [{ id: o.id, text: o.text }] : o.kind === 'table' ? [{ id: o.id, text: o.cells.flat().join(' · ') }] : []),
     ].filter(item => item.text.toLowerCase().includes(needle)).map(item => ({ ...item, index })));
   });
-  function history() { if (!histories.has(page.id)) histories.set(page.id, new PageHistory()); return histories.get(page.id)!; }
-  function commit(next: Page) { history().record(page); notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; }
+  function history(id = page.id) { if (!histories.has(id)) histories.set(id, new PageHistory()); return histories.get(id)!; }
+  function commit(next: Page) { const index = notebook.pages.findIndex(p => p.id === next.id); if (index < 0) return; history(next.id).record(notebook.pages[index]); notebook.pages[index] = next; notebook.updated = Date.now(); historyRevision++; }
   function undo() { const previous = history().undo(page); if (previous) { notebook.pages[pageIndex] = previous; notebook.updated = Date.now(); historyRevision++; } }
   function redo() { const next = history().redo(page); if (next) { notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; } }
-  function changePage(index: number) { pageIndex = index; selectedCount = 0; if (viewport) viewport.scrollTo({ top: 0, left: 0 }); }
+  async function changePage(index: number) { selectedCount = 0; await canvasView?.scrollToPage(index); }
   function addPage() { notebook.pages.push(blankPageFrom(page)); notebook.updated = Date.now(); changePage(notebook.pages.length - 1); }
   function duplicatePage() {
     const copy = clone(page); copy.id = uid(); [...copy.strokes, ...copy.texts, ...(copy.objects || [])].forEach(o => o.id = uid());
@@ -85,9 +89,11 @@
     if (value === 'image') { insertPoint = null; imageInput.click(); }
   }
   async function setZoom(value: number, anchor?: [number, number]) {
-    if (!viewport || !sheet) return;
-    const rect = viewport.getBoundingClientRect(), old = sheet.getBoundingClientRect();
+    if (!viewport || !canvasView) return;
+    const rect = viewport.getBoundingClientRect();
     const ax = anchor?.[0] ?? rect.left + viewport.clientWidth / 2, ay = anchor?.[1] ?? rect.top + viewport.clientHeight / 2;
+    const sheet = canvasView.sheetAt(ax, ay); if (!sheet) return;
+    const old = sheet.getBoundingClientRect();
     const px = (ax - old.left) / zoom, py = (ay - old.top) / zoom;
     const revision = ++zoomRevision; customZoom = clampZoom(value); zoomMode = 'custom';
     await tick(); if (revision !== zoomRevision) return;
@@ -95,7 +101,7 @@
     viewport.scrollBy(next.left + px * zoom - ax, next.top + py * zoom - ay);
   }
   function zoomBy(factor: number, anchor?: [number, number]) { void setZoom(zoom * factor, anchor); }
-  async function fit(mode: 'page' | 'width') { zoomRevision++; zoomMode = mode; zoomMenu = false; await tick(); viewport.scrollTo({ top: 0, left: 0 }); }
+  async function fit(mode: 'page' | 'width') { zoomRevision++; zoomMode = mode; zoomMenu = false; await tick(); await canvasView?.scrollToPage(pageIndex); }
   function applyZoom() {
     const value = Number(zoomInput);
     if (!Number.isFinite(value) || value < 20 || value > 400) { zoomError = 'Choose a value from 20 to 400%.'; return; }
@@ -103,7 +109,8 @@
   }
   function copySelected(cut = false) {
     if (!selectedCount || !canvasView) return;
-    clippings = [canvasView.copy(), ...clippings].slice(0, 10);
+    const clipping = canvasView.copy(); if (!clipping) return;
+    clippings = [clipping, ...clippings].slice(0, 10);
     if (cut) canvasView.deleteSelection(); onmessage(cut ? 'Selection cut. Paste it on any page in this notebook.' : 'Selection copied to the notebook clipboard.');
   }
   function pasteClipping(c = clippings[0]) { if (c) { readOnly = false; tool = 'lasso'; void tick().then(() => canvasView?.paste(c)); clipboardOpen = false; } }
@@ -155,7 +162,7 @@
     try { const object = await imageObject(file); object.x = (dimensions.width - object.width) / 2; if (insertPoint) { object.x = Math.min(insertPoint[0], dimensions.width - object.width); object.y = Math.min(insertPoint[1], dimensions.height - object.height); } addObject(object); onmessage('Image added. Drag it with Lasso; use − / + to resize.'); }
     catch (e) { onmessage(e instanceof Error ? e.message : String(e), true); } finally { exporting = false; insertPoint = null; }
   }
-  async function jumpToResult(index: number, id: string) { readOnly = false; tool = 'lasso'; changePage(index); await tick(); canvasView?.select([id]); }
+  async function jumpToResult(index: number, id: string) { readOnly = false; tool = 'lasso'; await changePage(index); canvasView?.select([id]); }
   function keyboard(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
     if (target.matches('input, textarea, select') || target.isContentEditable || document.querySelector('dialog[open]')) return;
@@ -264,15 +271,14 @@
   <div class="editor-body">
     {#if showPages}<aside class="page-sidebar" aria-label="Pages"><div class="page-sidebar-heading"><span>Pages</span><span>{notebook.pages.length}</span></div><div class="page-list">{#each notebook.pages as p, index (p.id)}<button class="page-thumbnail" class:current={index === pageIndex} aria-label={'Go to page ' + (index + 1)} aria-pressed={index === pageIndex} onclick={() => changePage(index)}><PagePreview page={p}/><span>{String(index + 1).padStart(2, '0')}</span></button>{/each}<button class="add-page-thumbnail" onclick={addPage}><Icon name="plus" size={24}/><span>Add page</span></button></div></aside>{/if}
     <div class="canvas-viewport" bind:this={viewport}>
-      <div class="paper-stage" style:min-width={paperWidth + 48 + 'px'}>
-        <div bind:this={sheet} class="paper-sheet" class:dimmed={isDark() && preferences.dimPaper} style:width={paperWidth + 'px'}>
-          {#key page.id}<NotebookCanvas bind:this={canvasView} {page} {tool} {ink} {shape} {filled} stylusOnly={preferences.stylusOnly} {readOnly} {zoom} {eraseMode} {eraseTarget} onchange={commit} oninsert={beginInsert} onedit={editItem} onpan={(dx, dy) => viewport.scrollBy(-dx, -dy)} onzoom={zoomBy} onselect={count => selectedCount = count}/>{/key}
-        </div>
-      </div>
+      <NotebookPages bind:this={canvasView} pages={notebook.pages} bind:pageIndex {viewport} {tool} {ink} {shape} {filled}
+        stylusOnly={preferences.stylusOnly} {readOnly} {zoom} dimmed={isDark() && preferences.dimPaper} {eraseMode} {eraseTarget}
+        onchange={commit} oninsert={beginInsert} onedit={editItem} onpan={(dx, dy) => viewport.scrollBy(-dx, -dy)}
+        onzoom={zoomBy} onselect={count => selectedCount = count}/>
     </div>
   </div>
   <footer class="editor-footer">
-    <div class="page-stepper"><button class="icon-button" aria-label="Previous page" disabled={pageIndex === 0} onclick={() => changePage(pageIndex - 1)}><Icon name="arrow" size={19}/></button><button class="page-count" aria-label="Show pages" onclick={() => showPages = !showPages}>Page <strong>{pageIndex + 1}</strong><span> / {notebook.pages.length}</span></button><button class="icon-button" aria-label="Next page" disabled={pageIndex === notebook.pages.length - 1} onclick={() => changePage(pageIndex + 1)}><Icon name="chevron" size={19}/></button></div>
+    <div class="page-stepper"><button class="page-count" aria-label="Show pages" onclick={() => showPages = !showPages}>Page <strong>{pageIndex + 1}</strong><span> / {notebook.pages.length}</span></button></div>
     <button class="page-template-button" aria-label="Page template" title="Page template" onclick={() => paperModal = true}><Icon name="palette" size={19}/><span>{PAPER_LABELS[page.paper]}</span></button>
     <button class="input-mode" class:pressed={preferences.stylusOnly} aria-label="Stylus only mode" aria-pressed={preferences.stylusOnly} onclick={() => preferences.stylusOnly = !preferences.stylusOnly}><Icon name="pen" size={17}/><span>{preferences.stylusOnly ? 'Stylus only' : 'Pen & touch'}</span></button>
     <div class="zoom-control">
