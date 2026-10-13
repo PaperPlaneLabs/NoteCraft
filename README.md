@@ -64,6 +64,12 @@ Old notebook backups remain compatible. New objects are editable in backups and 
 
 PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. The physical tablet ink experience still needs hardware testing.
 
+## Smoother tablet ink (0.3.1)
+
+Pen, brush and highlighter outlines use continuous curves. The notebook canvas redraws at the display resolution when fitting or zooming the page, keeping thin ink sharper on high-resolution tablets. Extreme zoom uses a bounded canvas buffer to limit memory use.
+
+For writing adjustments, tap the active Pen or Brush again, or open **Tools & appearance**. Each tool remembers its own **Smoothing**, width, opacity and round/calligraphy tip. **Stylus writes; fingers pan** is available in the same settings and from the editor footer.
+
 ## Saved page templates (0.3)
 
 Open **Page template** from the footer or notebook menu. A live preview and categorized gallery offer 12 patterns: Blank, Rule, Grid, Dot, Hexagonal Grid, Cornell A/B, Legal, Engineering Grid, Music Score, Guitar Tablature and Guitar Score. Paper colour is independent of the interface theme; white, cream, sand, blue, charcoal, black and arbitrary colours are available. Density, line width and automatic/custom line colours are saved per page.

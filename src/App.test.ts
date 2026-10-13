@@ -9,7 +9,7 @@ import { pageDimensions } from './lib/templates';
 beforeAll(() => {
   // A DOM-level behaviour check, not a visual or physical stylus test.
   Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: vi.fn().mockResolvedValue([]) }, configurable: true });
-  const context = { ...Object.fromEntries(['clip', 'translate', 'scale', 'setTransform', 'clearRect', 'fillRect', 'drawImage', 'save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'stroke', 'arc', 'ellipse', 'rect', 'strokeRect', 'setLineDash', 'fillText'].map(name => [name, vi.fn()])), measureText: (s: string) => ({ width: s.length * 10 }) };
+  const context = { ...Object.fromEntries(['clip', 'translate', 'scale', 'setTransform', 'clearRect', 'fillRect', 'drawImage', 'save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'fill', 'stroke', 'arc', 'ellipse', 'rect', 'strokeRect', 'setLineDash', 'fillText'].map(name => [name, vi.fn()])), measureText: (s: string) => ({ width: s.length * 10 }) };
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => context as unknown as CanvasRenderingContext2D);
   HTMLCanvasElement.prototype.setPointerCapture = vi.fn();
 });

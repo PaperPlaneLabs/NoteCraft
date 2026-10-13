@@ -266,7 +266,7 @@
     <div class="canvas-viewport" bind:this={viewport}>
       <div class="paper-stage" style:min-width={paperWidth + 48 + 'px'}>
         <div bind:this={sheet} class="paper-sheet" class:dimmed={isDark() && preferences.dimPaper} style:width={paperWidth + 'px'}>
-          {#key page.id}<NotebookCanvas bind:this={canvasView} {page} {tool} {ink} {shape} {filled} stylusOnly={preferences.stylusOnly} {readOnly} {eraseMode} {eraseTarget} onchange={commit} oninsert={beginInsert} onedit={editItem} onpan={(dx, dy) => viewport.scrollBy(-dx, -dy)} onzoom={zoomBy} onselect={count => selectedCount = count}/>{/key}
+          {#key page.id}<NotebookCanvas bind:this={canvasView} {page} {tool} {ink} {shape} {filled} stylusOnly={preferences.stylusOnly} {readOnly} {zoom} {eraseMode} {eraseTarget} onchange={commit} oninsert={beginInsert} onedit={editItem} onpan={(dx, dy) => viewport.scrollBy(-dx, -dy)} onzoom={zoomBy} onselect={count => selectedCount = count}/>{/key}
         </div>
       </div>
     </div>

@@ -6,10 +6,11 @@
   import { insidePolygon, strokeHit, textHit, objectHit, eraseStroke, textBounds } from './geometry';
   import { selectionBounds, transformSelection, copySelection, pasteSelection, type Clipping } from './selection';
   import type { InkSettings } from './preferences.svelte';
+  import { canvasRenderScale } from './canvas-resolution';
 
-  let { page, tool, ink, shape, filled, stylusOnly, readOnly, eraseMode, eraseTarget, onchange, oninsert, onedit, onpan, onzoom, onselect }:
+  let { page, tool, ink, shape, filled, stylusOnly, readOnly, zoom = 1, eraseMode, eraseTarget, onchange, oninsert, onedit, onpan, onzoom, onselect }:
     { page: Page; tool: Tool; ink: InkSettings; shape: Shape; filled: boolean; stylusOnly: boolean; readOnly: boolean;
-      eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
+      zoom?: number; eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
       onchange: (page: Page) => void; oninsert: (point: Point) => void; onedit: (id: string) => void;
       onpan: (dx: number, dy: number) => void; onzoom: (factor: number, anchor?: [number, number]) => void; onselect: (count: number) => void } = $props();
 
@@ -22,20 +23,24 @@
   const touches = new Map<number, [number, number]>();
   const effectiveTool = $derived(readOnly ? 'hand' : tool);
   const dimensions = $derived(pageDimensions(page));
+  let deviceRatio = $state(1);
+  const renderScale = $derived(canvasRenderScale(dimensions.width, dimensions.height, zoom, deviceRatio));
 
   onMount(() => {
-    ratio = Math.min(window.devicePixelRatio || 1, 2); base = document.createElement('canvas');
+    const updateDeviceRatio = () => deviceRatio = window.devicePixelRatio || 1;
+    updateDeviceRatio(); ratio = renderScale; base = document.createElement('canvas');
     canvas.width = dimensions.width * ratio; canvas.height = dimensions.height * ratio;
-    return () => { cancelAnimationFrame(raf); clearTimeout(laserTimer); };
+    window.addEventListener('resize', updateDeviceRatio);
+    return () => { window.removeEventListener('resize', updateDeviceRatio); cancelAnimationFrame(raf); clearTimeout(laserTimer); };
   });
   $effect(() => {
-    const snapshot = $state.snapshot(page); let stale = false;
+    const snapshot = $state.snapshot(page), scale = renderScale; let stale = false;
     const allIds = [...snapshot.strokes, ...snapshot.texts, ...(snapshot.objects || [])].map(o => o.id);
     untrack(() => { selected = selected.filter(id => allIds.includes(id)); onselect(selected.length); });
     document.fonts.ready.then(async () => {
       if (!base || stale) return;
-      const buffer = document.createElement('canvas'); await renderPage(buffer, snapshot, ratio);
-      if (!stale) { base = buffer; canvas.width = buffer.width; canvas.height = buffer.height; paint(); }
+      const buffer = document.createElement('canvas'); await renderPage(buffer, snapshot, scale);
+      if (!stale) { ratio = scale; base = buffer; canvas.width = buffer.width; canvas.height = buffer.height; paint(); }
     });
     return () => { stale = true; };
   });
@@ -73,7 +78,7 @@
       laserTimer = setTimeout(schedule, 30);
     }
   }
-  function schedule() { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); }
+  function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
   async function restoreBase() {
     const version = ++workingVersion, buffer = document.createElement('canvas'); await renderPage(buffer, clone(page), ratio);
     if (version === workingVersion) { base = buffer; schedule(); }

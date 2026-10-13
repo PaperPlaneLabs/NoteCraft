@@ -56,8 +56,14 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, comple
       smoothing: stroke.smoothing ?? .65, streamline: (stroke.smoothing ?? .65) * .54, simulatePressure: !stroke.pressure, last: complete,
     });
     if (outline.length) {
-      ctx.beginPath(); ctx.moveTo(outline[0][0], outline[0][1]);
-      for (const point of outline.slice(1)) ctx.lineTo(point[0], point[1]);
+      // Midpoint quadratic curves keep the outline tangent continuous instead
+      // of exposing polygon corners, especially on thin ink at tablet zoom.
+      const first = outline[0], last = outline[outline.length - 1];
+      ctx.beginPath(); ctx.moveTo((last[0] + first[0]) / 2, (last[1] + first[1]) / 2);
+      for (let i = 0; i < outline.length; i++) {
+        const point = outline[i], next = outline[(i + 1) % outline.length];
+        ctx.quadraticCurveTo(point[0], point[1], (point[0] + next[0]) / 2, (point[1] + next[1]) / 2);
+      }
       ctx.closePath(); ctx.fill();
     }
   }
