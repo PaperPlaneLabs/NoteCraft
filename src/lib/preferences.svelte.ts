@@ -1,9 +1,11 @@
 import type { Tool } from './model';
+import { defaultStylus } from './stylus';
 export type InkSettings = { color: string; size: number; opacity: number; smoothing: number; nib: 'round' | 'calligraphy' };
 const ink = (color: string, size: number, opacity = 1): InkSettings => ({ color, size, opacity, smoothing: .65, nib: 'round' });
 export const preferences = $state({
   theme: 'system' as 'system' | 'light' | 'dark', systemDark: false, dimPaper: false, stylusOnly: false,
   toolbarPosition: 'top' as 'top' | 'bottom',
+  stylus: defaultStylus(),
   inks: { pen: ink('#293444', 4), brush: ink('#2586ed', 10), highlighter: ink('#ffca45', 24, .3), eraser: ink('#293444', 18), shape: ink('#2586ed', 3), laser: ink('#fa535d', 5), text: ink('#293444', 4) } as Record<string, InkSettings>,
   palette: ['#293444', '#fa535d', '#00bfda', '#ff9148', '#9959f5', '#ffffff'],
 });
@@ -15,6 +17,14 @@ export function loadPreferences() {
     if (['system', 'light', 'dark'].includes(saved.theme)) preferences.theme = saved.theme;
     if (typeof saved.dimPaper === 'boolean') preferences.dimPaper = saved.dimPaper;
     if (typeof saved.stylusOnly === 'boolean') preferences.stylusOnly = saved.stylusOnly;
+    const pen = saved.stylus;
+    if (pen && typeof pen === 'object') {
+      if (Number.isFinite(pen.stabilization) && pen.stabilization >= 0 && pen.stabilization <= 1) preferences.stylus.stabilization = pen.stabilization;
+      if (typeof pen.pressureEnabled === 'boolean') preferences.stylus.pressureEnabled = pen.pressureEnabled;
+      if (Number.isFinite(pen.pressureResponse) && pen.pressureResponse >= .5 && pen.pressureResponse <= 2) preferences.stylus.pressureResponse = pen.pressureResponse;
+      if (Number.isFinite(pen.minimumPressure) && pen.minimumPressure >= 0 && pen.minimumPressure <= .1) preferences.stylus.minimumPressure = pen.minimumPressure;
+      if (['eraser', 'none'].includes(pen.shortcut)) preferences.stylus.shortcut = pen.shortcut;
+    }
     if (['top', 'bottom'].includes(saved.toolbarPosition)) preferences.toolbarPosition = saved.toolbarPosition;
     const hex = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
     if (Array.isArray(saved.palette) && saved.palette.length >= 3 && saved.palette.length <= 12 && saved.palette.every(hex)) preferences.palette = saved.palette;

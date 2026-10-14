@@ -52,8 +52,8 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, comple
     }
   } else {
     const outline = getStroke(stroke.points, {
-      size: stroke.size, thinning: stroke.tool === 'highlighter' ? 0 : stroke.tool === 'brush' ? .85 : .45,
-      smoothing: stroke.smoothing ?? .65, streamline: (stroke.smoothing ?? .65) * .54, simulatePressure: !stroke.pressure, last: complete,
+      size: stroke.size, thinning: stroke.constantWidth || stroke.tool === 'highlighter' ? 0 : stroke.tool === 'brush' ? .85 : .45,
+      smoothing: stroke.smoothing ?? .65, streamline: stroke.streamline ?? (stroke.smoothing ?? .65) * .54, simulatePressure: !stroke.pressure, last: complete,
     });
     if (outline.length) {
       // Midpoint quadratic curves keep the outline tangent continuous instead

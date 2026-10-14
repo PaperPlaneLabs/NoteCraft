@@ -15,6 +15,43 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
+it('persists stylus controls, toggles pen/eraser from the hardware event and respects shortcut Off', async () => {
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Stylus controls' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  await screen.findByRole('button', { name: 'Stylus controls' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  await fireEvent.input(screen.getByRole('slider', { name: 'Stylus stabilization' }), { target: { value: '.3' } });
+  await fireEvent.input(screen.getByRole('slider', { name: 'Stylus pressure response' }), { target: { value: '1.4' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).stylus).toMatchObject({ stabilization: .3, pressureResponse: 1.4 });
+  const canvas = screen.getByTestId('ink-canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 13, buttons: 1, pressure: .5, clientX: 100, clientY: 100 });
+  await fireEvent.pointerMove(canvas, { pointerType: 'pen', pointerId: 13, buttons: 1, pressure: .6, clientX: 150, clientY: 150 });
+  await fireEvent(window, new Event('notetaker-stylus-shortcut'));
+  expect(screen.getByRole('button', { name: 'Eraser' }).getAttribute('aria-pressed')).toBe('true');
+  await waitFor(async () => expect((await loadLibrary())?.notebooks.find(n => n.title === 'Stylus controls')?.pages[0].strokes).toHaveLength(1));
+  await new Promise(resolve => setTimeout(resolve, 260));
+  await fireEvent(window, new Event('notetaker-stylus-shortcut'));
+  expect(screen.getByRole('button', { name: 'Pen' }).getAttribute('aria-pressed')).toBe('true');
+  await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  const shortcutSelect = screen.getByRole('combobox', { name: 'Stylus shortcut' }) as HTMLSelectElement;
+  await fireEvent.change(shortcutSelect, { target: { value: 'none' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).stylus.shortcut).toBe('none'));
+  await fireEvent(window, new Event('notetaker-stylus-shortcut'));
+  expect(screen.getByRole('button', { name: 'Pen' }).getAttribute('aria-pressed')).toBe('true');
+  cleanup(); render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Stylus controls' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  expect((screen.getByRole('slider', { name: 'Stylus stabilization' }) as HTMLInputElement).value).toBe('0.3');
+  expect((screen.getByRole('combobox', { name: 'Stylus shortcut' }) as HTMLSelectElement).value).toBe('none');
+  await fireEvent.change(screen.getByRole('combobox', { name: 'Stylus shortcut' }), { target: { value: 'eraser' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+});
+
 it('scrolls through stacked pages, commits an in-progress stroke to its own page, and keeps undo per page', async () => {
   render(App); await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));

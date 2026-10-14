@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import ThemeButton from './ThemeButton.svelte';
@@ -12,6 +12,7 @@
   import { preferences, inkFor, isDark } from './preferences.svelte';
   import { clampZoom, fittedZoom, ZOOM_PRESETS, type ZoomMode } from './zoom';
   import type { Clipping } from './selection';
+  import { loadNotebookPosition, saveNotebookPosition, type NotebookPosition, type PagePosition } from './notebook-position';
 
   let { notebook = $bindable(), onback, saveState, onmessage }:
     { notebook: Notebook; onback: () => void; saveState: string; onmessage: (message: string, error?: boolean) => void } = $props();
@@ -30,9 +31,14 @@
   let canvasView = $state<{
     deleteSelection: () => void; copy: () => Clipping | undefined; paste: (c: Clipping) => void;
     resizeSelection: (factor: number) => void; editSelection: () => void; select: (ids: string[]) => void;
+    finishInteraction: () => void;
+    viewPosition: () => PagePosition | null; restorePosition: (position: PagePosition) => Promise<void>;
     scrollToPage: (index: number) => Promise<void>; sheetAt: (x: number, y: number) => HTMLDivElement | undefined;
   }>();
   let zoomRevision = 0;
+  let positionReady = $state(false), lastPosition: NotebookPosition | null = null;
+  let positionTimer: ReturnType<typeof setTimeout>;
+  let previousPenTool: Tool = 'pen', lastStylusShortcut = -10000, barrelHeld = false;
   const histories = new Map<string, PageHistory>();
   const page = $derived(notebook.pages[pageIndex]);
   const ink = $derived(inkFor(tool));
@@ -87,6 +93,19 @@
     if (tool === value && ['pen', 'brush', 'highlighter', 'eraser', 'shape', 'laser'].includes(value)) { settingsModal = true; return; }
     tool = value;
     if (value === 'image') { insertPoint = null; imageInput.click(); }
+  }
+  function stylusShortcut() {
+    if (readOnly || preferences.stylus.shortcut === 'none' || document.querySelector('dialog[open]') || performance.now() - lastStylusShortcut < 250) return;
+    lastStylusShortcut = performance.now();
+    canvasView?.finishInteraction();
+    if (tool === 'eraser') tool = previousPenTool;
+    else { previousPenTool = ['pen', 'brush', 'highlighter'].includes(tool) ? tool : 'pen'; tool = 'eraser'; }
+    onmessage(tool === 'eraser' ? 'Eraser selected' : 'Pen selected');
+  }
+  function stylusButton(event: PointerEvent) {
+    if (event.pointerType !== 'pen') return;
+    const pressed = (event.buttons & 2) !== 0;
+    if (pressed && !barrelHeld) stylusShortcut(); barrelHeld = pressed;
   }
   async function setZoom(value: number, anchor?: [number, number]) {
     if (!viewport || !canvasView) return;
@@ -184,16 +203,50 @@
     if (event.key === 'Escape') { menu = false; zoomMenu = false; searchOpen = false; }
   }
   function closePopovers(event: PointerEvent) { const target = event.target as HTMLElement; if (!target.closest('.zoom-control')) zoomMenu = false; if (!target.closest('.notebook-options')) menu = false; }
+  function recordPosition() {
+    if (!positionReady) return;
+    const spot = canvasView?.viewPosition();
+    if (spot) lastPosition = { ...spot, zoomMode, zoom };
+    clearTimeout(positionTimer);
+    positionTimer = setTimeout(flushPosition, 200);
+  }
+  function flushPosition() {
+    clearTimeout(positionTimer);
+    if (!positionReady) return;
+    const spot = viewport?.isConnected ? canvasView?.viewPosition() : null;
+    if (spot) lastPosition = { ...spot, zoomMode, zoom };
+    if (lastPosition) saveNotebookPosition(notebook.id, lastPosition);
+  }
+  function back() { flushPosition(); onback(); }
+  $effect(() => { zoom; zoomMode; if (positionReady) void tick().then(() => untrack(recordPosition)); });
   onMount(() => {
+    let mounted = true;
+    const saved = loadNotebookPosition(notebook.id);
+    if (saved) { zoomMode = saved.zoomMode; customZoom = saved.zoom; }
+    window.addEventListener('notetaker-stylus-shortcut', stylusShortcut);
     const observer = new ResizeObserver(() => { viewportWidth = viewport.clientWidth; viewportHeight = viewport.clientHeight; }); observer.observe(viewport);
     viewportWidth = viewport.clientWidth; viewportHeight = viewport.clientHeight;
+    void tick().then(async () => {
+      if (!mounted) return;
+      if (saved) await canvasView?.restorePosition(saved);
+      if (!mounted) return;
+      positionReady = true; recordPosition();
+    });
     const wheel = (event: WheelEvent) => { if (event.ctrlKey) { event.preventDefault(); zoomBy(Math.exp(-event.deltaY * .002), [event.clientX, event.clientY]); } };
     viewport.addEventListener('wheel', wheel, { passive: false });
-    return () => { observer.disconnect(); viewport.removeEventListener('wheel', wheel); };
+    viewport.addEventListener('scroll', recordPosition, { passive: true });
+    const hidden = () => { if (document.visibilityState === 'hidden') flushPosition(); };
+    document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', flushPosition);
+    return () => {
+      mounted = false; flushPosition(); positionReady = false;
+      observer.disconnect(); viewport.removeEventListener('wheel', wheel); viewport.removeEventListener('scroll', recordPosition);
+      document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', flushPosition);
+      window.removeEventListener('notetaker-stylus-shortcut', stylusShortcut);
+    };
   });
 </script>
 
-<svelte:window onkeydown={keyboard} onpointerdown={closePopovers}/>
+<svelte:window onkeydown={keyboard} onpointerdown={event => { closePopovers(event); stylusButton(event); }} onpointermove={stylusButton} onpointerup={stylusButton}/>
 <div class="editor-shell tablet-editor" class:toolbar-bottom={preferences.toolbarPosition === 'bottom'}>
   <header class="note-heading">
     <div class="note-heading-left"><span class="status-dot"></span><span>{saveState}</span></div>
@@ -203,7 +256,7 @@
   <div class="toolbar-dock">
     <div class="toolbar-row">
       <nav class="toolbar-capsule navigation-capsule" aria-label="Notebook controls">
-        <button class="icon-button" aria-label="Back to notebooks" onclick={onback}><Icon name="arrow" size={24}/></button>
+        <button class="icon-button" aria-label="Back to notebooks" onclick={back}><Icon name="arrow" size={24}/></button>
         <button class="icon-button" class:pressed={showPages} aria-label="Toggle page navigator" aria-pressed={showPages} onclick={() => showPages = !showPages}><Icon name="grid" size={23}/></button>
         <button class="icon-button" aria-label="Add page" onclick={addPage}><Icon name="plus" size={24}/></button>
         <button class="icon-button" class:pressed={searchOpen} aria-label="Search this notebook" aria-expanded={searchOpen} onclick={() => searchOpen = !searchOpen}><Icon name="search" size={22}/></button>
@@ -273,6 +326,7 @@
     <div class="canvas-viewport" bind:this={viewport}>
       <NotebookPages bind:this={canvasView} pages={notebook.pages} bind:pageIndex {viewport} {tool} {ink} {shape} {filled}
         stylusOnly={preferences.stylusOnly} {readOnly} {zoom} dimmed={isDark() && preferences.dimPaper} {eraseMode} {eraseTarget}
+        stylus={preferences.stylus}
         onchange={commit} oninsert={beginInsert} onedit={editItem} onpan={(dx, dy) => viewport.scrollBy(-dx, -dy)}
         onzoom={zoomBy} onselect={count => selectedCount = count}/>
     </div>
@@ -308,7 +362,19 @@
   <button class="primary-button full-width" type="submit">{editId ? 'Save changes' : 'Add to page'}</button>
 </form></Modal>{/if}
 {#if settingsModal}<Modal title="Tools & appearance" onclose={() => settingsModal = false}>
-  <div class="settings-section"><h3>Appearance</h3><div class="segmented-control">{#each ['light','dark','system'] as value}<button class:chosen={preferences.theme === value} onclick={() => preferences.theme = value as typeof preferences.theme}>{value}</button>{/each}</div><label class="checkbox-label"><input type="checkbox" bind:checked={preferences.dimPaper}/>Dim paper in dark mode</label><label class="field-label">Toolbar position<select class="form-input" bind:value={preferences.toolbarPosition}><option value="top">Top</option><option value="bottom">Bottom</option></select></label><label class="checkbox-label"><input type="checkbox" bind:checked={preferences.stylusOnly}/>Stylus writes; fingers pan</label></div>
+  <div class="settings-section"><h3>Stylus</h3>
+    <label class="checkbox-label"><input type="checkbox" bind:checked={preferences.stylusOnly}/>Stylus writes; fingers pan</label>
+    <label class="range-field">Stabilization<strong>{Math.round(preferences.stylus.stabilization * 100)}%</strong><input type="range" aria-label="Stylus stabilization" min="0" max="1" step=".05" bind:value={preferences.stylus.stabilization}/></label>
+    <p class="fine-print">Lower follows the pen more closely. Higher steadies small hand movements.</p>
+    <label class="checkbox-label"><input type="checkbox" bind:checked={preferences.stylus.pressureEnabled}/>Use pressure for stroke width</label>
+    <label class="range-field">Pressure response<strong>{preferences.stylus.pressureResponse.toFixed(1)}×</strong><input type="range" aria-label="Stylus pressure response" min=".5" max="2" step=".1" disabled={!preferences.stylus.pressureEnabled} bind:value={preferences.stylus.pressureResponse}/></label>
+    <p class="fine-print">Higher makes light pressure produce wider ink. Turn pressure off for an even width.</p>
+    <label class="range-field">Minimum contact pressure<strong>{Math.round(preferences.stylus.minimumPressure * 100)}%</strong><input type="range" aria-label="Minimum stylus pressure" min="0" max=".1" step=".01" bind:value={preferences.stylus.minimumPressure}/></label>
+    <p class="fine-print">Raise only if the pen leaves unwanted marks. A higher value may miss very light strokes.</p>
+    <label class="field-label">Stylus shortcut<select class="form-input" value={preferences.stylus.shortcut} onchange={event => preferences.stylus.shortcut = event.currentTarget.value === 'none' ? 'none' : 'eraser'}><option value="eraser">Switch between pen and eraser</option><option value="none">Off</option></select></label>
+    <p class="fine-print">Uses the stylus button or double-tap signal when the tablet makes it available to this app.</p>
+  </div>
+  <div class="settings-section"><h3>Appearance</h3><div class="segmented-control">{#each ['light','dark','system'] as value}<button class:chosen={preferences.theme === value} onclick={() => preferences.theme = value as typeof preferences.theme}>{value}</button>{/each}</div><label class="checkbox-label"><input type="checkbox" bind:checked={preferences.dimPaper}/>Dim paper in dark mode</label><label class="field-label">Toolbar position<select class="form-input" bind:value={preferences.toolbarPosition}><option value="top">Top</option><option value="bottom">Bottom</option></select></label></div>
   <div class="settings-section"><h3>{currentTool.label} settings</h3>
     {#if ['pen','brush','highlighter','shape','laser'].includes(tool)}<label class="field-label">Colour<input type="color" aria-label="Tool colour" bind:value={ink.color}/></label>{/if}
     {#if ['pen','brush','highlighter','shape','laser','eraser'].includes(tool)}<label class="range-field">Width <strong>{ink.size} px</strong><input type="range" aria-label="Tool width" min="1" max={tool === 'highlighter' || tool === 'eraser' ? 60 : 30} step="1" bind:value={ink.size}/></label>{/if}

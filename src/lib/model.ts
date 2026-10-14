@@ -14,6 +14,8 @@ export interface Stroke {
   pressure: boolean;
   opacity?: number;
   smoothing?: number;
+  streamline?: number;
+  constantWidth?: boolean;
   nib?: 'round' | 'calligraphy';
   filled?: boolean;
 }
@@ -107,6 +109,7 @@ export function validateLibrary(value: unknown): Library {
         (p.backgroundFit !== undefined && !['contain', 'cover'].includes(p.backgroundFit))) fail();
       id(p.id);
       for (const s of p.strokes) {
+        if (obj(s) && ((s.streamline !== undefined && (!finite(s.streamline) || s.streamline < 0 || s.streamline > 1)) || (s.constantWidth !== undefined && typeof s.constantWidth !== 'boolean'))) fail();
         if (!obj(s) || !['pen', 'brush', 'highlighter', 'line', 'rectangle', 'ellipse', 'triangle', 'arrow'].includes(s.tool) || !color(s.color) || !finite(s.size) || s.size <= 0 || s.size > 100 || typeof s.pressure !== 'boolean' || !Array.isArray(s.points) || !s.points.length || !s.points.every(pt => Array.isArray(pt) && pt.length === 3 && pt.every(finite)) || (s.opacity !== undefined && (!finite(s.opacity) || s.opacity < 0 || s.opacity > 1)) || (s.smoothing !== undefined && (!finite(s.smoothing) || s.smoothing < 0 || s.smoothing > 1)) || (s.nib !== undefined && !['round', 'calligraphy'].includes(s.nib)) || (s.filled !== undefined && typeof s.filled !== 'boolean')) fail();
         id(s.id);
       }

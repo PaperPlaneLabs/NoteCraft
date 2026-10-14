@@ -84,6 +84,6 @@
 
 {#if loadError}<main class="loading-screen"><Icon name="book" size={42}/><h1>Your saved notes need attention</h1><p>{loadError}</p><p>The existing library is preserved. Loading failed, so automatic saving is paused.</p><button class="primary-button" onclick={hydrate}>Try loading again</button></main>
 {:else if !ready}<main class="loading-screen"><img src="/icon.svg" alt="" width="48"/><p>Opening your notebooks…</p></main>
-{:else if activeIndex >= 0}<Editor bind:notebook={library.notebooks[activeIndex]} onback={() => window.history.back()} {saveState} onmessage={message}/>
+{:else if activeIndex >= 0}{#key activeId}<Editor bind:notebook={library.notebooks[activeIndex]} onback={() => window.history.back()} {saveState} onmessage={message}/>{/key}
 {:else}<LibraryView bind:library {saveState} {busy} onopen={open} onimport={importFile} onbackup={backup}/>{/if}
 {#if toast}<div class="toast" class:error={toastError} role="status"><Icon name={toastError ? 'help' : busy ? 'clock' : 'check'} size={20}/><span>{toast}</span><button class="icon-button small" aria-label="Dismiss notification" onclick={() => toast = ''}><Icon name="close" size={16}/></button></div>{/if}

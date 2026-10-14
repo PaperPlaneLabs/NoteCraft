@@ -64,6 +64,18 @@ Old notebook backups remain compatible. New objects are editable in backups and 
 
 PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. The physical tablet ink experience still needs hardware testing.
 
+## Resume notebook position (0.3.4)
+
+Each notebook remembers its page, position within the page, and zoom on this device. Reopening restores that view, including horizontal panning when zoomed in. Position is saved after scrolling, when leaving the notebook, and when the app goes into the background. The saved page follows its ID if pages are inserted before it; if it is deleted, the nearest remaining page is used. View positions do not change notebook contents or backups.
+
+## Stylus controls and responsive ink (0.3.3)
+
+Open **Tools & appearance → Stylus** to set stabilization, pressure-sensitive width, pressure response, the minimum contact pressure and the pen/eraser shortcut. Stabilization defaults to 15% for closer tracking; increasing it steadies small hand movements. Pressure response above 1 makes light contact produce wider ink. Keep the contact threshold at 0 unless unwanted marks appear; raising it can exclude light strokes. These controls affect new strokes and are saved on the device.
+
+Live and saved ink use the same endpoint rendering, so lifting the pen does not reshape the stroke. Drawing repaints only the affected region, and completed strokes on handwriting pages are added to the cached page without rebuilding all earlier ink. Pages with typed text or study tape rebuild on save to preserve their layer order. Undo, erasing, page templates and zoom still rebuild the page as needed.
+
+Android handles standard stylus button events and OnePlus's `PENCIL_DOUBLE_CLICK` broadcast. The OnePlus integration uses its normal double-click receiver permission and accepts the broadcast only from system components holding OnePlus's sender permission. The shortcut returns to the previous Pen, Brush or Highlighter, can be disabled, and completes ongoing ink before switching. Barrel double-tap was verified in both directions on a OnePlus Pad 3. Availability on other tablets depends on their firmware and stylus gesture configuration.
+
 ## Scrollable notebook pages (0.3.2)
 
 Notebook pages are stacked vertically. Scroll or pan down to continue onto the next sheet; **Add page** appends a sheet and scrolls to it. The footer shows the page in view, and page thumbnails jump to their position in the same continuous notebook. Previous/next page arrows have been removed.

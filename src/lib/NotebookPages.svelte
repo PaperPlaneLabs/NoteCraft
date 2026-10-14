@@ -5,11 +5,13 @@
   import type { Page, Point, Shape, Tool } from './model';
   import type { InkSettings } from './preferences.svelte';
   import type { Clipping } from './selection';
+  import type { StylusSettings } from './stylus';
+  import type { PagePosition } from './notebook-position';
 
-  let { pages, pageIndex = $bindable(0), viewport, zoom, tool, ink, shape, filled, stylusOnly, readOnly, dimmed,
+  let { pages, pageIndex = $bindable(0), viewport, zoom, tool, ink, shape, filled, stylusOnly, stylus, readOnly, dimmed,
     eraseMode, eraseTarget, onchange, oninsert, onedit, onpan, onzoom, onselect }:
     { pages: Page[]; pageIndex?: number; viewport: HTMLDivElement; zoom: number; tool: Tool; ink: InkSettings;
-      shape: Shape; filled: boolean; stylusOnly: boolean; readOnly: boolean; dimmed: boolean;
+      shape: Shape; filled: boolean; stylusOnly: boolean; stylus: StylusSettings; readOnly: boolean; dimmed: boolean;
       eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
       onchange: (page: Page) => void; oninsert: (point: Point) => void; onedit: (id: string) => void;
       onpan: (dx: number, dy: number) => void; onzoom: (factor: number, anchor?: [number, number]) => void;
@@ -68,6 +70,34 @@
     viewport.scrollTo({ top: Math.max(0, viewport.scrollTop + section.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 24), left: 0 });
     updateVisible(false);
   }
+  export function viewPosition(): PagePosition | null {
+    if (!viewport || viewport.clientHeight <= 0) return null;
+    const root = viewport.getBoundingClientRect(), target = root.top + Math.min(160, viewport.clientHeight / 4);
+    let nearest: PagePosition | null = null, distance = Infinity;
+    pages.forEach((page, index) => {
+      const rect = sheets[page.id]?.getBoundingClientRect(); if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      const gap = target < rect.top ? rect.top - target : target > rect.bottom ? target - rect.bottom : 0;
+      if (gap < distance) {
+        distance = gap;
+        nearest = { pageId: page.id, pageIndex: index, x: (root.left - rect.left) / zoom, y: (root.top - rect.top) / zoom };
+      }
+    });
+    return nearest;
+  }
+  export async function restorePosition(position: PagePosition) {
+    const found = pages.findIndex(page => page.id === position.pageId);
+    const index = found >= 0 ? found : Math.min(position.pageIndex, pages.length - 1);
+    activate(index); await tick();
+    const sheet = sheets[pages[index]?.id]; if (!viewport || !sheet) return;
+    const root = viewport.getBoundingClientRect(), rect = sheet.getBoundingClientRect(), size = pageDimensions(pages[index]);
+    const x = Math.max(-viewport.clientWidth / zoom, Math.min(size.width, position.x));
+    const y = Math.max(-viewport.clientHeight / zoom, Math.min(size.height, position.y));
+    viewport.scrollTo({
+      left: Math.max(0, viewport.scrollLeft + rect.left + x * zoom - root.left),
+      top: Math.max(0, viewport.scrollTop + rect.top + y * zoom - root.top),
+    });
+    updateVisible(false);
+  }
   export function sheetAt(x: number, y: number) {
     return Object.values(sheets).find(sheet => {
       if (!sheet) return false; const rect = sheet.getBoundingClientRect();
@@ -75,6 +105,7 @@
     }) || sheets[pages[pageIndex]?.id];
   }
   export function deleteSelection() { active()?.deleteSelection(); }
+  export function finishInteraction() { active()?.finishInteraction(); }
   export function copy() { return active()?.copy(); }
   export function paste(clipping: Clipping) { active()?.paste(clipping); }
   export function resizeSelection(factor: number) { active()?.resizeSelection(factor); }
@@ -92,7 +123,7 @@
       <div class="page-label" class:current={index === pageIndex}>Page {index + 1}</div>
       <div bind:this={sheets[p.id]} class="paper-sheet" class:dimmed style:background={p.color} style:height={size.height * zoom + 'px'}>
         {#if index === pageIndex || visibleIds.includes(p.id) || pinnedIds.includes(p.id)}
-          <NotebookCanvas bind:this={canvases[p.id]} page={p} {tool} {ink} {shape} {filled} {stylusOnly} {readOnly} {zoom}
+          <NotebookCanvas bind:this={canvases[p.id]} page={p} {tool} {ink} {shape} {filled} {stylusOnly} {stylus} {readOnly} {zoom}
             {eraseMode} {eraseTarget} {onchange} oninsert={point => { activate(index); oninsert(point); }}
             onedit={id => { activate(index); onedit(id); }} {onpan} {onzoom}
             onselect={count => { if (index === pageIndex) onselect(count); }}/>

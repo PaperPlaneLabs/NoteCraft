@@ -7,10 +7,11 @@
   import { selectionBounds, transformSelection, copySelection, pasteSelection, type Clipping } from './selection';
   import type { InkSettings } from './preferences.svelte';
   import { canvasRenderScale } from './canvas-resolution';
+  import { defaultStylus, penContact, penPressure, pointArea, unionArea, type StylusSettings, type PaintArea } from './stylus';
 
-  let { page, tool, ink, shape, filled, stylusOnly, readOnly, zoom = 1, eraseMode, eraseTarget, onchange, oninsert, onedit, onpan, onzoom, onselect }:
+  let { page, tool, ink, shape, filled, stylusOnly, stylus = defaultStylus(), readOnly, zoom = 1, eraseMode, eraseTarget, onchange, oninsert, onedit, onpan, onzoom, onselect }:
     { page: Page; tool: Tool; ink: InkSettings; shape: Shape; filled: boolean; stylusOnly: boolean; readOnly: boolean;
-      zoom?: number; eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
+      stylus?: StylusSettings; zoom?: number; eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
       onchange: (page: Page) => void; oninsert: (point: Point) => void; onedit: (id: string) => void;
       onpan: (dx: number, dy: number) => void; onzoom: (factor: number, anchor?: [number, number]) => void; onselect: (count: number) => void } = $props();
 
@@ -20,6 +21,8 @@
   let lasso: Point[] = [], selected: string[] = [], moveStart: Point | null = null;
   let lastClient: [number, number] = [0, 0], lastPen = -10000, lastPinch = 0, gesturing = false;
   let raf = 0, workingVersion = 0, laser: { p: Point; time: number }[] = [], laserTimer: ReturnType<typeof setTimeout>;
+  let fullPaint = true, previousArea: PaintArea | null = null, renderedPage: Page | null = null, pendingPen: number | null = null;
+  let appendHint: { source: Page; count: number; id: string } | null = null;
   const touches = new Map<number, [number, number]>();
   const effectiveTool = $derived(readOnly ? 'hand' : tool);
   const dimensions = $derived(pageDimensions(page));
@@ -34,41 +37,54 @@
     return () => { window.removeEventListener('resize', updateDeviceRatio); cancelAnimationFrame(raf); clearTimeout(laserTimer); };
   });
   $effect(() => {
-    const snapshot = $state.snapshot(page), scale = renderScale; let stale = false;
+    const source = page, snapshot = $state.snapshot(page), scale = renderScale; let stale = false;
     const allIds = [...snapshot.strokes, ...snapshot.texts, ...(snapshot.objects || [])].map(o => o.id);
     untrack(() => { selected = selected.filter(id => allIds.includes(id)); onselect(selected.length); });
+    const append = appendHint; appendHint = null;
+    if (append && renderedPage === append.source && scale === ratio && snapshot.strokes.length === append.count + 1 && snapshot.strokes.at(-1)?.id === append.id) {
+      renderedPage = source; schedule(); return;
+    }
     document.fonts.ready.then(async () => {
       if (!base || stale) return;
       const buffer = document.createElement('canvas'); await renderPage(buffer, snapshot, scale);
-      if (!stale) { ratio = scale; base = buffer; canvas.width = buffer.width; canvas.height = buffer.height; paint(); }
+      if (!stale) { ratio = scale; base = buffer; renderedPage = source; fullPaint = true; canvas.width = buffer.width; canvas.height = buffer.height; paint(); }
     });
     return () => { stale = true; };
   });
   $effect(() => { effectiveTool; untrack(() => { selected = []; onselect(0); laser = []; clearTimeout(laserTimer); schedule(); }); });
   function position(event: PointerEvent): Point {
     const rect = canvas.getBoundingClientRect();
-    return [(event.clientX - rect.left) * dimensions.width / rect.width, (event.clientY - rect.top) * dimensions.height / rect.height, event.pointerType === 'pen' ? Math.max(.05, event.pressure) : .5];
+    return [(event.clientX - rect.left) * dimensions.width / rect.width, (event.clientY - rect.top) * dimensions.height / rect.height, event.pointerType === 'pen' ? penPressure(event.pressure, stylus) : .5];
   }
   function bounds() { return selectionBounds(working || page, selected); }
   function paint() {
     if (!canvas || !base) return;
     clearTimeout(laserTimer);
+    const now = performance.now(); laser = laser.filter(p => now - p.time < 900);
+    const box = bounds();
+    let area = unionArea(live ? pointArea(live.points, Math.max(20, live.size * 5)) : null, pointArea(lasso, 5));
+    area = unionArea(area, pointArea(laser.map(p => p.p), ink.size + 24));
+    if (box) area = unionArea(area, { x: box.x - 12, y: box.y - 12, right: box.right + 12, bottom: box.bottom + 12 });
+    const dirty = unionArea(previousArea, area); previousArea = area;
+    if (!fullPaint && !dirty) return;
+    const x = fullPaint ? 0 : Math.max(0, Math.floor(dirty!.x * ratio)), y = fullPaint ? 0 : Math.max(0, Math.floor(dirty!.y * ratio));
+    const right = fullPaint ? canvas.width : Math.min(canvas.width, Math.ceil(dirty!.right * ratio)), bottom = fullPaint ? canvas.height : Math.min(canvas.height, Math.ceil(dirty!.bottom * ratio));
+    fullPaint = false;
     const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(base, 0, 0); ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    if (live) drawStroke(ctx, live, false);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (right > x && bottom > y) { ctx.clearRect(x, y, right - x, bottom - y); ctx.drawImage(base, x, y, right - x, bottom - y, x, y, right - x, bottom - y); }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (live) drawStroke(ctx, live);
     if (effectiveTool === 'tape' && lasso.length === 2) {
       const a = lasso[0], b = lasso[1]; ctx.save(); ctx.globalAlpha = .65; ctx.fillStyle = ink.color; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ctx.restore();
     } else if (lasso.length) {
       ctx.strokeStyle = '#2586ed'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]); ctx.beginPath();
       lasso.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); ctx.setLineDash([]);
     }
-    const box = bounds();
     if (box) {
       ctx.fillStyle = '#2586ed0a'; ctx.fillRect(box.x - 8, box.y - 8, box.right - box.x + 16, box.bottom - box.y + 16);
       ctx.strokeStyle = '#2586ed'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.strokeRect(box.x - 8, box.y - 8, box.right - box.x + 16, box.bottom - box.y + 16); ctx.setLineDash([]);
     }
-    const now = performance.now(); laser = laser.filter(p => now - p.time < 900);
     for (let i = 1; i < laser.length; i++) {
       ctx.save(); ctx.globalAlpha = 1 - (now - laser[i].time) / 900; ctx.strokeStyle = ink.color; ctx.lineWidth = ink.size; ctx.lineCap = 'round'; ctx.shadowColor = ink.color; ctx.shadowBlur = 12;
       ctx.beginPath(); ctx.moveTo(laser[i - 1].p[0], laser[i - 1].p[1]); ctx.lineTo(laser[i].p[0], laser[i].p[1]); ctx.stroke(); ctx.restore();
@@ -80,14 +96,16 @@
   }
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
   async function restoreBase() {
-    const version = ++workingVersion, buffer = document.createElement('canvas'); await renderPage(buffer, clone(page), ratio);
-    if (version === workingVersion) { base = buffer; schedule(); }
+    renderedPage = null;
+    const source = page, version = ++workingVersion, buffer = document.createElement('canvas'); await renderPage(buffer, clone(source), ratio);
+    if (version === workingVersion) { base = buffer; renderedPage = source; fullPaint = true; schedule(); }
   }
   async function drawWorking() {
     if (!working) return;
+    renderedPage = null;
     const version = ++workingVersion, snapshot = clone(working), buffer = document.createElement('canvas');
     await renderPage(buffer, snapshot, ratio);
-    if (working && version === workingVersion) { base = buffer; schedule(); }
+    if (working && version === workingVersion) { base = buffer; fullPaint = true; schedule(); }
   }
   function erase(point: Point) {
     working ??= clone(page);
@@ -101,7 +119,14 @@
   }
   function pointerDown(event: PointerEvent) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (event.pointerType === 'pen') lastPen = performance.now();
+    if (event.pointerType === 'pen') {
+      lastPen = performance.now();
+      if (!penContact(event, stylus)) {
+        if (event.buttons & 33) { pendingPen = event.pointerId; canvas.setPointerCapture(event.pointerId); }
+        return;
+      }
+      pendingPen = null;
+    }
     if (event.pointerType === 'touch') {
       if (performance.now() - lastPen < 800) return;
       touches.set(event.pointerId, [event.clientX, event.clientY]);
@@ -136,11 +161,13 @@
     }
     if (effectiveTool === 'hand') return;
     if (effectiveTool === 'tape') { lasso = [p]; schedule(); return; }
-    live = { id: uid(), tool: effectiveTool === 'shape' ? shape : effectiveTool as Stroke['tool'], color: ink.color, size: ink.size, opacity: ink.opacity, smoothing: ink.smoothing, nib: ink.nib, filled, pressure: event.pointerType === 'pen', points: [p] };
+    live = { id: uid(), tool: effectiveTool === 'shape' ? shape : effectiveTool as Stroke['tool'], color: ink.color, size: ink.size, opacity: ink.opacity, smoothing: ink.smoothing, nib: ink.nib, filled, pressure: event.pointerType === 'pen' && stylus.pressureEnabled, streamline: event.pointerType === 'pen' ? stylus.stabilization : ink.smoothing * .54, constantWidth: event.pointerType === 'pen' && !stylus.pressureEnabled, points: [p] };
     schedule();
   }
   function pointerMove(event: PointerEvent) {
     if (event.pointerType === 'pen') lastPen = performance.now();
+    if (event.pointerType === 'pen' && pendingPen === event.pointerId && penContact(event, stylus)) pointerDown(event);
+    if (event.pointerType === 'pen' && activePointer === event.pointerId && !penContact(event, stylus)) { finish(event); return; }
     if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
       const old = touches.get(event.pointerId)!; touches.set(event.pointerId, [event.clientX, event.clientY]);
       if (touches.size >= 2) {
@@ -161,17 +188,26 @@
     } else if (effectiveTool === 'tape') lasso = [lasso[0], p];
     else if (live) {
       if (effectiveTool === 'shape') live.points = [live.points[0], p];
-      else { const events = event.getCoalescedEvents?.() || []; (events.length ? events : [event]).forEach(e => live!.points.push(position(e))); }
+      else { const events = event.getCoalescedEvents?.() || []; (events.length ? events : [event]).forEach(e => { if (e.pointerType !== 'pen' || penContact(e, stylus)) live!.points.push(position(e)); }); }
     }
     schedule();
   }
   function finish(event: PointerEvent) {
+    if (pendingPen === event.pointerId) pendingPen = null;
     touches.delete(event.pointerId);
     if (gesturing) { if (touches.size === 0) { gesturing = false; lastPinch = 0; } return; }
     if (activePointer !== event.pointerId) return;
     activePointer = null; workingVersion++;
     const cancelled = event.type === 'pointercancel';
-    if (!cancelled && live) { const next = clone(page); next.strokes.push(live); onchange(next); }
+    if (!cancelled && live) {
+      const next = clone(page); next.strokes.push(live);
+      // Text and study tape render above ink; appending directly would cover them.
+      if (renderedPage === page && page.texts.length === 0 && !page.objects?.some(object => object.kind === 'tape')) {
+        const ctx = base.getContext('2d')!; ctx.save(); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); drawStroke(ctx, live); ctx.restore();
+        appendHint = { source: page, count: page.strokes.length, id: live.id };
+      }
+      onchange(next);
+    }
     else if (!cancelled && working && JSON.stringify(working) !== JSON.stringify(page)) onchange(working);
     else if (!cancelled && effectiveTool === 'tape' && lasso.length === 2) {
       const a = lasso[0], b = lasso[1], next = clone(page);
@@ -189,6 +225,7 @@
     const next = clone(page); next.strokes = next.strokes.filter(s => !selected.includes(s.id)); next.texts = next.texts.filter(t => !selected.includes(t.id)); next.objects = next.objects?.filter(o => !selected.includes(o.id));
     selected = []; onselect(0); onchange(next);
   }
+  export function finishInteraction() { if (activePointer !== null) finish({ pointerId: activePointer, type: 'pointerup' } as PointerEvent); }
   export function copy(): Clipping { return copySelection(page, selected); }
   export function paste(clipping: Clipping) { const result = pasteSelection(page, clipping); selected = result.ids; onselect(selected.length); onchange(result.page); }
   export function resizeSelection(factor: number) { const b = bounds(); if (b) { onchange(transformSelection(page, selected, 0, 0, factor, [b.x, b.y, .5])); schedule(); } }
