@@ -208,7 +208,8 @@ it('saves editable sticky notes and tables, searches them, and preserves theme a
   await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
   await screen.findByRole('button', { name: 'Toolbar integration' });
   const tap = async (label: string) => {
-    await fireEvent.click(screen.getByRole('button', { name: label }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Insert tools' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Insert ' + label.toLowerCase() }));
     const canvas = screen.getByTestId('ink-canvas');
     canvas.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 820, bottom: 1160, width: 820, height: 1160, toJSON: () => ({}) });
     await fireEvent.pointerDown(canvas, { clientX: 70, clientY: 90, pointerType: 'mouse', pointerId: 1, button: 0 });

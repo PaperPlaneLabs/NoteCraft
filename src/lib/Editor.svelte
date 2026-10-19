@@ -21,12 +21,14 @@
   let zoomMode = $state<ZoomMode>('width'), customZoom = $state(1), viewportWidth = $state(900), viewportHeight = $state(700);
   let zoomMenu = $state(false), zoomInput = $state('100'), zoomError = $state('');
   let menu = $state(false), paperModal = $state(false), renameModal = $state(false), shortcutsModal = $state(false), settingsModal = $state(false);
+  let insertMenu = $state(false), toolbarHeight = $state(108);
   let searchOpen = $state(false), query = $state(''), clipboardOpen = $state(false), clippings = $state<Clipping[]>([]);
   let title = $state(''), insertPoint = $state<Point | null>(null), editId = $state(''), objectModal = $state<'text' | 'sticky' | 'sticker' | 'table' | null>(null);
   let textValue = $state(''), textSize = $state(28), handwriting = $state(false), stickyColor = $state('#ffeca1'), sticker = $state<Sticker>('star');
   let tableRows = $state(3), tableColumns = $state(3), tableCells = $state<string[][]>([]);
   let exporting = $state(false), historyRevision = $state(0), eraseMode = $state<'stroke' | 'partial'>('stroke'), eraseTarget = $state<'ink' | 'highlighter' | 'all'>('ink');
   let viewport = $state<HTMLDivElement>(null!);
+  let toolbarDock: HTMLDivElement;
   let imageInput: HTMLInputElement;
   let canvasView = $state<{
     deleteSelection: () => void; copy: () => Clipping | undefined; paste: (c: Clipping) => void;
@@ -46,7 +48,8 @@
   const notebookSize = $derived.by(() => notebook.pages.reduce((max, p) => {
     const size = pageDimensions(p); return { width: Math.max(max.width, size.width), height: Math.max(max.height, size.height) };
   }, { width: 0, height: 0 }));
-  const zoom = $derived(zoomMode === 'custom' ? customZoom : fittedZoom(zoomMode, viewportWidth, viewportHeight, notebookSize.width, notebookSize.height));
+  const topInset = $derived(preferences.toolbarPosition === 'top' ? toolbarHeight + 20 : 0);
+  const zoom = $derived(zoomMode === 'custom' ? customZoom : fittedZoom(zoomMode, viewportWidth, viewportHeight - toolbarHeight - 20, notebookSize.width, notebookSize.height));
   const widths = $derived(tool === 'highlighter' ? [12, 24, 40] : tool === 'brush' ? [5, 10, 18] : tool === 'eraser' ? [10, 18, 30] : [2, 4, 7]);
   const tools: { id: Tool; label: string; shortcut?: string }[] = [
     { id: 'hand', label: 'Pan', shortcut: 'V' }, { id: 'lasso', label: 'Lasso', shortcut: 'L' },
@@ -89,6 +92,7 @@
     onmessage(all ? `Template applied to all ${indices.length} pages. Undo is available on each page.` : 'Page template saved. New pages will use this template.');
   }
   function chooseTool(value: Tool) {
+    insertMenu = false;
     if (readOnly) readOnly = false;
     if (tool === value && ['pen', 'brush', 'highlighter', 'eraser', 'shape', 'laser'].includes(value)) { settingsModal = true; return; }
     tool = value;
@@ -200,9 +204,9 @@
       } return;
     }
     if (!readOnly) { const choice = tools.find(t => t.shortcut?.toLowerCase() === event.key.toLowerCase()); if (choice) tool = choice.id; if ((event.key === 'Delete' || event.key === 'Backspace') && selectedCount) { event.preventDefault(); canvasView?.deleteSelection(); } }
-    if (event.key === 'Escape') { menu = false; zoomMenu = false; searchOpen = false; }
+    if (event.key === 'Escape') { menu = false; insertMenu = false; zoomMenu = false; searchOpen = false; }
   }
-  function closePopovers(event: PointerEvent) { const target = event.target as HTMLElement; if (!target.closest('.zoom-control')) zoomMenu = false; if (!target.closest('.notebook-options')) menu = false; }
+  function closePopovers(event: PointerEvent) { const target = event.target as HTMLElement; if (!target.closest('.zoom-control')) zoomMenu = false; if (!target.closest('.notebook-options')) menu = false; if (!target.closest('.insert-options')) insertMenu = false; }
   function recordPosition() {
     if (!positionReady) return;
     const spot = canvasView?.viewPosition();
@@ -224,7 +228,7 @@
     const saved = loadNotebookPosition(notebook.id);
     if (saved) { zoomMode = saved.zoomMode; customZoom = saved.zoom; }
     window.addEventListener('notetaker-stylus-shortcut', stylusShortcut);
-    const observer = new ResizeObserver(() => { viewportWidth = viewport.clientWidth; viewportHeight = viewport.clientHeight; }); observer.observe(viewport);
+    const observer = new ResizeObserver(() => { viewportWidth = viewport.clientWidth; viewportHeight = viewport.clientHeight; toolbarHeight = toolbarDock.offsetHeight || 108; }); observer.observe(viewport); observer.observe(toolbarDock);
     viewportWidth = viewport.clientWidth; viewportHeight = viewport.clientHeight;
     void tick().then(async () => {
       if (!mounted) return;
@@ -247,13 +251,8 @@
 </script>
 
 <svelte:window onkeydown={keyboard} onpointerdown={event => { closePopovers(event); stylusButton(event); }} onpointermove={stylusButton} onpointerup={stylusButton}/>
-<div class="editor-shell tablet-editor" class:toolbar-bottom={preferences.toolbarPosition === 'bottom'}>
-  <header class="note-heading">
-    <div class="note-heading-left"><span class="status-dot"></span><span>{saveState}</span></div>
-    <button class="document-title" onclick={() => { title = notebook.title; renameModal = true; }}><span>{notebook.title}</span><Icon name="down" size={14}/></button>
-    <div class="note-heading-right"><button class="icon-button" class:is-favorite={notebook.favorite} aria-label="Favorite notebook" aria-pressed={notebook.favorite} onclick={() => notebook.favorite = !notebook.favorite}><Icon name="star" size={18}/></button><span>{readOnly ? 'READING' : 'CANVAS'}</span></div>
-  </header>
-  <div class="toolbar-dock">
+<div class="editor-shell tablet-editor floating-editor" class:toolbar-bottom={preferences.toolbarPosition === 'bottom'} style:--toolbar-clearance={toolbarHeight + 20 + 'px'}>
+  <div class="toolbar-dock" bind:this={toolbarDock}>
     <div class="toolbar-row">
       <nav class="toolbar-capsule navigation-capsule" aria-label="Notebook controls">
         <button class="icon-button" aria-label="Back to notebooks" onclick={back}><Icon name="arrow" size={24}/></button>
@@ -266,7 +265,11 @@
         {#if !collapsed && !readOnly}
           <div class="history-tools"><button class="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onclick={undo}><Icon name="undo" size={23}/></button><button class="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onclick={redo}><Icon name="redo" size={23}/></button></div>
           <span class="divider"></span>
-          <div class="main-tools">{#each tools as item}<button class="tool-button" class:active={tool === item.id} aria-label={item.label} aria-pressed={tool === item.id} title={item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '')} onclick={() => chooseTool(item.id)}><Icon name={item.id} size={25}/><span>{item.label}</span></button>{/each}</div>
+          <div class="main-tools">{#each tools as item, index}<button class="tool-button" class:insert-tool={index >= 8} class:active={tool === item.id} aria-label={item.label} aria-pressed={tool === item.id} title={item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '')} onclick={() => chooseTool(item.id)}><Icon name={item.id} size={23}/><span>{item.label}</span></button>{/each}</div>
+          <div class="insert-options">
+            <button class="icon-button" class:pressed={tools.slice(8).some(item => item.id === tool)} aria-label="Insert tools" aria-expanded={insertMenu} title="Images, text and page objects" onclick={() => insertMenu = !insertMenu}><Icon name={tools.slice(8).some(item => item.id === tool) ? tool : 'plus'} size={23}/></button>
+            {#if insertMenu}<div class="insert-menu" role="group" aria-label="Insert on page">{#each tools.slice(8) as item}<button class:chosen={tool === item.id} aria-label={'Insert ' + item.label.toLowerCase()} onclick={() => chooseTool(item.id)}><Icon name={item.id} size={21}/><span>{item.label}</span></button>{/each}</div>{/if}
+          </div>
           <span class="divider"></span>
         {:else}<span class="collapsed-tool"><Icon name={readOnly ? 'eye' : tool} size={22}/>{readOnly ? 'Reading mode' : currentTool.label}</span>{/if}
         <button class="icon-button collapse-button" aria-label={collapsed ? 'Expand toolbar' : 'Collapse toolbar'} aria-expanded={!collapsed} onclick={() => collapsed = !collapsed}><Icon name={collapsed ? 'down' : 'up'} size={21}/></button>
@@ -277,6 +280,8 @@
         <div class="notebook-options">
           <button class="icon-button" class:pressed={menu} aria-label="Notebook options" aria-expanded={menu} onclick={() => menu = !menu}><Icon name="more" size={24}/></button>
           {#if menu}<div class="editor-menu">
+            <button class="notebook-menu-title" aria-label="Rename notebook" onclick={() => { title = notebook.title; renameModal = true; menu = false; }}><Icon name="book" size={18}/><span>{notebook.title}</span></button>
+            <button aria-label="Favorite notebook" aria-pressed={notebook.favorite} onclick={() => notebook.favorite = !notebook.favorite}><Icon name="star" size={18}/>{notebook.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
             <button onclick={() => { clipboardOpen = true; menu = false; }}><Icon name="paste" size={18}/>Notebook clipboard</button>
             <button onclick={() => { paperModal = true; menu = false; }}><Icon name="palette" size={18}/>Page template</button>
             <button onclick={duplicatePage}><Icon name="copy" size={18}/>Duplicate this page</button>
@@ -324,7 +329,7 @@
   <div class="editor-body">
     {#if showPages}<aside class="page-sidebar" aria-label="Pages"><div class="page-sidebar-heading"><span>Pages</span><span>{notebook.pages.length}</span></div><div class="page-list">{#each notebook.pages as p, index (p.id)}<button class="page-thumbnail" class:current={index === pageIndex} aria-label={'Go to page ' + (index + 1)} aria-pressed={index === pageIndex} onclick={() => changePage(index)}><PagePreview page={p}/><span>{String(index + 1).padStart(2, '0')}</span></button>{/each}<button class="add-page-thumbnail" onclick={addPage}><Icon name="plus" size={24}/><span>Add page</span></button></div></aside>{/if}
     <div class="canvas-viewport" bind:this={viewport}>
-      <NotebookPages bind:this={canvasView} pages={notebook.pages} bind:pageIndex {viewport} {tool} {ink} {shape} {filled}
+      <NotebookPages bind:this={canvasView} pages={notebook.pages} bind:pageIndex {viewport} {topInset} {tool} {ink} {shape} {filled}
         stylusOnly={preferences.stylusOnly} {readOnly} {zoom} dimmed={isDark() && preferences.dimPaper} {eraseMode} {eraseTarget}
         stylus={preferences.stylus}
         onchange={commit} oninsert={beginInsert} onedit={editItem} onpan={(dx, dy) => viewport.scrollBy(-dx, -dy)}
@@ -333,6 +338,7 @@
   </div>
   <footer class="editor-footer">
     <div class="page-stepper"><button class="page-count" aria-label="Show pages" onclick={() => showPages = !showPages}>Page <strong>{pageIndex + 1}</strong><span> / {notebook.pages.length}</span></button></div>
+    <button class="document-title footer-document-title" title={notebook.title + ' · ' + saveState} onclick={() => { title = notebook.title; renameModal = true; }}><span class="status-dot" aria-hidden="true"></span><span>{notebook.title}</span><Icon name="down" size={14}/></button>
     <button class="page-template-button" aria-label="Page template" title="Page template" onclick={() => paperModal = true}><Icon name="palette" size={19}/><span>{PAPER_LABELS[page.paper]}</span></button>
     <button class="input-mode" class:pressed={preferences.stylusOnly} aria-label="Stylus only mode" aria-pressed={preferences.stylusOnly} onclick={() => preferences.stylusOnly = !preferences.stylusOnly}><Icon name="pen" size={17}/><span>{preferences.stylusOnly ? 'Stylus only' : 'Pen & touch'}</span></button>
     <div class="zoom-control">
@@ -381,7 +387,7 @@
     {#if ['pen','brush','highlighter','shape'].includes(tool)}<label class="range-field">Opacity <strong>{Math.round(ink.opacity * 100)}%</strong><input type="range" aria-label="Ink opacity" min=".1" max="1" step=".05" bind:value={ink.opacity}/></label>{/if}
     {#if ['pen','brush'].includes(tool)}<label class="range-field">Smoothing<strong>{Math.round(ink.smoothing * 100)}%</strong><input type="range" aria-label="Ink smoothing" min="0" max="1" step=".05" bind:value={ink.smoothing}/></label><label class="field-label">Pen tip<select class="form-input" bind:value={ink.nib}><option value="round">Round</option><option value="calligraphy">Calligraphy</option></select></label>{/if}
     {#if tool === 'shape'}<label class="checkbox-label"><input type="checkbox" bind:checked={filled}/>Fill shapes</label>{/if}
-    {#if tool === 'eraser'}<label class="field-label">Erase<select class="form-input" bind:value={eraseMode}><option value="stroke">Whole stroke / object</option><option value="partial">Partial freehand ink</option></select></label><label class="field-label">Affect<select class="form-input" bind:value={eraseTarget}><option value="ink">Pen & highlighter</option><option value="highlighter">Highlighter only</option><option value="all">All objects</option></select></label>{/if}
+    {#if tool === 'eraser'}<label class="field-label">Erase<select class="form-input" bind:value={eraseMode}><option value="stroke">Whole stroke / object</option><option value="partial">Partial freehand ink</option></select></label><label class="field-label">Affect<select class="form-input" bind:value={eraseTarget}><option value="ink">Ink & shapes</option><option value="highlighter">Highlighter only</option><option value="all">All objects</option></select></label>{/if}
     {#if ['hand','lasso','text','image','sticky','sticker','table','tape'].includes(tool)}<p class="fine-print">Select Pen, Brush, Highlighter, Eraser or Shapes to customize its settings. Each tool remembers its own colour and width.</p>{/if}
   </div><div class="settings-section"><h3>Quick colours</h3><div class="palette-edit">{#each preferences.palette as _, i}<input type="color" aria-label={'Quick colour ' + (i + 1)} bind:value={preferences.palette[i]}/>{/each}</div><p class="fine-print">Tap a colour to change that toolbar preset.</p></div><button class="primary-button full-width" onclick={() => settingsModal = false}>Done</button>
 </Modal>{/if}

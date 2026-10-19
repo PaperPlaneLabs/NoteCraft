@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import NotebookCanvas from './NotebookCanvas.svelte';
 import { createPage, type Page } from './model';
 import { defaultStylus } from './stylus';
+import { renderPage } from './render';
 
 const surfaces = new WeakMap<HTMLCanvasElement, Canvas>();
 const frames = new Map<number, FrameRequestCallback>();
@@ -54,6 +55,31 @@ function props(page: Page, onchange = vi.fn()) {
     stylus: defaultStylus(), stylusOnly: true, readOnly: false, shape: 'rectangle' as const, filled: false,
     eraseMode: 'stroke' as const, eraseTarget: 'ink' as const, onchange, oninsert: vi.fn(), onedit: vi.fn(), onpan: vi.fn(), onzoom: vi.fn(), onselect: vi.fn() };
 }
+
+it('removes erased shape pixels immediately and keeps them gone after reloading', async () => {
+  const page = createPage('blank'), onchange = vi.fn();
+  page.strokes = [{ id: 'shape', tool: 'rectangle', color: '#2586ed', size: 4, pressure: false, points: [[100, 100, .5], [200, 200, .5]] }];
+  const blank = document.createElement('canvas');
+  await renderPage(blank, { ...page, strokes: [] }, 1);
+  const blankPixels = pixels(blank);
+  const view = render(NotebookCanvas, { ...props(page, onchange), tool: 'eraser' });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  await waitFor(() => expect(surfaces.has(canvas)).toBe(true)); paintFrame();
+  expect(pixels(canvas)).not.toBe(blankPixels);
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerId: 4, pointerType: 'pen', buttons: 1, pressure: .5, clientX: 150, clientY: 100 });
+  await waitFor(() => { paintFrame(); expect(pixels(canvas)).toBe(blankPixels); });
+  await fireEvent.pointerUp(canvas, { pointerId: 4, pointerType: 'pen', buttons: 0, pressure: 0 });
+  const saved = onchange.mock.calls[0][0] as Page;
+  expect(saved.strokes).toHaveLength(0);
+  await view.rerender({ page: saved });
+  await waitFor(() => { paintFrame(); expect(pixels(canvas)).toBe(blankPixels); });
+  cleanup(); render(NotebookCanvas, { ...props(saved), tool: 'eraser' });
+  const reloaded = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  await waitFor(() => expect(surfaces.has(reloaded)).toBe(true)); paintFrame();
+  expect(pixels(reloaded)).toBe(blankPixels);
+});
+
 it('keeps exactly the same stroke pixels after pen lift and after a full page reload', async () => {
   const page = createPage('blank'), onchange = vi.fn();
   const view = render(NotebookCanvas, props(page, onchange));

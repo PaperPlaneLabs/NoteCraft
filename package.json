@@ -1,6 +1,6 @@
 {
   "name": "notetaker",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "A tablet-first handwriting notebook for Android and Windows",
   "type": "module",
   "scripts": {

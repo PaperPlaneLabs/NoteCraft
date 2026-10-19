@@ -126,6 +126,51 @@ input[type="range"]{accent-color:var(--blue);cursor:pointer;min-height:44px;min-
 @media(max-width:670px){.toolbar-row{flex-wrap:wrap;justify-content:space-between}.tablet-editor .drawing-toolbar{order:3;flex-basis:100%;min-height:54px}.navigation-capsule .icon-button:last-child{display:flex}.tablet-editor .history-tools{display:flex}.tablet-editor .history-tools+.divider{display:block}.toolbar-dock{padding-inline:8px;padding-bottom:8px}.quick-controls-wrap{padding-top:8px}.tablet-editor .quick-controls{height:54px;min-height:54px;border-radius:26px}.note-heading{padding-inline:12px;height:38px;min-height:38px}.note-heading-left{font-size:0;flex:0}.note-heading-right>span{display:none}.note-heading .document-title{max-width:80%;font-size:11px}.tablet-editor .paper-stage{padding:24px}.tablet-editor .page-sidebar{width:106px}.tablet-editor .editor-footer{height:54px;min-height:54px;padding-inline:4px;gap:0}.page-count{min-width:70px;font-size:10px;padding-inline:0}.input-mode{padding-inline:4px}.input-mode>span{display:none}.tablet-editor .zoom-percent{min-width:68px;padding-inline:7px;font-size:11px}.tablet-editor .fit-button{display:none}.tablet-editor .zoom-control .icon-button{width:36px}.tablet-editor .zoom-menu{right:0;width:min(300px,calc(100vw - 20px))}.tablet-editor .colour-dot{width:34px;min-width:34px}.tablet-editor .colour-options{gap:2px}.tablet-editor .nib-indicator{display:none}.tablet-editor .shape-options .icon-button{width:36px}.notebook-search{padding-inline:10px}.notebook-search>span{display:none}.library-theme{right:8px;top:15px}.library-topbar .search-field{margin-right:38px;width:150px}.notebook-search .search-field{max-width:none;width:auto;flex:1}.toolbar-bottom .toolbar-dock{padding:8px}.note-heading-right .icon-button{height:32px;width:32px}}
 .tablet-editor .history-tools{display:flex}.tablet-editor .history-tools+.divider{display:block}
 .tablet-editor .main-tools{box-shadow:inset -8px 0 10px -12px var(--ink)}
+
+/* Floating tablet controls leave the notebook canvas in the full workspace. */
+.floating-editor{position:relative;isolation:isolate}
+.floating-editor .toolbar-dock{position:absolute;inset-inline:10px;top:calc(env(safe-area-inset-top) + 8px);padding:0;z-index:5;pointer-events:none}
+.floating-editor .toolbar-row{gap:8px;flex-wrap:nowrap}
+.floating-editor .toolbar-capsule{pointer-events:auto;padding:4px;gap:1px;border-radius:28px;box-shadow:0 4px 16px #00000024}
+.floating-editor .navigation-capsule .icon-button,.floating-editor .mode-capsule .icon-button{width:36px;height:40px;min-height:40px;flex-shrink:0}
+.floating-editor .drawing-toolbar{min-height:50px;padding:4px;gap:0;overflow:visible}
+.floating-editor .main-tools{gap:1px;padding:0;justify-content:space-between;box-shadow:none}
+.floating-editor .tool-button{width:40px;height:40px;min-height:40px;border-radius:50%}
+.floating-editor .tool-button>span{display:none}
+.floating-editor .history-tools .icon-button,.floating-editor .collapse-button,.floating-editor .insert-options>.icon-button{width:40px;height:40px;min-height:40px}
+.floating-editor .divider{height:25px;margin-inline:4px;flex-shrink:0}
+.floating-editor .quick-controls-wrap{padding-top:8px;pointer-events:none}
+.floating-editor .quick-controls{pointer-events:auto;height:50px;min-height:50px;padding:4px 8px;border-radius:28px;box-shadow:0 4px 16px #00000024}
+.floating-editor .quick-controls .icon-button,.floating-editor .width-options button{width:40px;height:40px;min-width:40px;min-height:40px}
+.floating-editor .colour-dot{width:36px;min-width:36px;height:40px}
+.floating-editor .colour-options{gap:3px}
+.floating-editor .custom-colour{width:36px;height:36px;margin-inline:3px}
+.floating-editor .editor-body{flex:1;order:0}
+.floating-editor .paper-stage{padding-top:var(--toolbar-clearance)}
+.floating-editor .editor-footer{height:50px;min-height:50px;padding-inline:12px;gap:8px}
+.floating-editor .footer-document-title{display:flex;align-items:center;justify-content:flex-start;gap:7px;flex:1;min-width:0;max-width:230px;text-align:left;font-size:11px;color:var(--secondary)}
+.footer-document-title>.status-dot,.footer-document-title>svg{flex-shrink:0}
+.footer-document-title>span:not(.status-dot){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.floating-editor .editor-menu{top:48px}
+.notebook-menu-title{font-weight:600;border-bottom:1px solid var(--border);margin-bottom:6px}
+.notebook-menu-title>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.insert-options{position:relative;flex-shrink:0}
+.insert-menu{position:absolute;top:48px;right:0;min-width:200px;max-height:65dvh;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:6px;box-shadow:0 8px 32px #00000030}
+.insert-menu>button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 12px;border-radius:10px;color:var(--secondary);font-size:12px;text-align:left}
+.insert-menu>button:hover{background:var(--hover);color:var(--ink)}
+.insert-menu>button.chosen{background:var(--active);color:var(--blue)}
+.floating-editor .insert-tool{display:none}
+.floating-editor .notebook-search{position:absolute;top:calc(env(safe-area-inset-top) + var(--toolbar-clearance));inset-inline:12px;border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow)}
+.floating-editor .page-sidebar{padding-top:var(--toolbar-clearance)}
+.floating-editor.toolbar-bottom .toolbar-dock{top:auto;bottom:calc(env(safe-area-inset-bottom) + 58px);padding:0;gap:8px}
+.floating-editor.toolbar-bottom .quick-controls-wrap{padding:0}
+.floating-editor.toolbar-bottom .paper-stage{padding-top:24px;padding-bottom:var(--toolbar-clearance)}
+.floating-editor.toolbar-bottom .page-sidebar{padding-top:0}
+.floating-editor.toolbar-bottom .editor-menu,.floating-editor.toolbar-bottom .insert-menu{top:auto;bottom:48px}
+.floating-editor.toolbar-bottom .notebook-search{top:calc(env(safe-area-inset-top) + 8px)}
+@media(min-width:1180px){.floating-editor .insert-tool{display:flex}.floating-editor .insert-options{display:none}}
+@media(max-width:850px){.floating-editor .navigation-capsule .icon-button:last-child{display:none}.floating-editor .toolbar-dock{inset-inline:8px}.floating-editor .toolbar-row{gap:6px}.floating-editor .mode-capsule>.icon-button:nth-child(2){display:none}.floating-editor .footer-document-title{max-width:150px}}
+@media(max-width:670px){.floating-editor .toolbar-row{flex-wrap:wrap;justify-content:space-between}.floating-editor .drawing-toolbar{order:3;flex-basis:100%}.floating-editor .toolbar-dock{inset-inline:8px}.floating-editor .navigation-capsule .icon-button:last-child{display:flex}.floating-editor .quick-controls{min-height:50px;height:50px}.floating-editor .footer-document-title{display:none}.floating-editor .editor-footer{padding-inline:4px}.floating-editor .mode-capsule>.icon-button:nth-child(2){display:flex}.floating-editor .quick-controls .nib-indicator{display:none}.floating-editor.toolbar-bottom .toolbar-row{flex-wrap:wrap-reverse}.floating-editor .tool-hint{white-space:normal;min-width:0}}
 :root[data-theme="dark"] :is(.zoom-menu button.chosen,.segmented-control button.chosen,.text-button,.icon-button.pressed){color:#8ac5ff}
 
 /* Page templates are saved independently of the interface theme. */

@@ -76,7 +76,8 @@ it('keeps each notebook position separate and follows a saved page ID when page 
   let viewport = open(first);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Show pages' }).textContent).toMatch(/Page\s*3\s*\/\s*3/));
   const third = document.querySelectorAll('.paper-sheet')[2].getBoundingClientRect();
-  expect((100 - third.top) / 1.5).toBeCloseTo(300);
+  const clearance = parseFloat((document.querySelector('.floating-editor') as HTMLElement).style.getPropertyValue('--toolbar-clearance'));
+  expect((100 + clearance - third.top) / 1.5).toBeCloseTo(300);
   cleanup(); viewport = open(second);
   await waitFor(() => expect(loadNotebookPosition(second.id)).not.toBeNull());
   expect(viewport.scrollTop).toBe(0);
@@ -90,6 +91,9 @@ it('ignores corrupt view state and safely restores the nearest remaining page af
   expect(loadNotebookPosition(notebook.id)).toBeNull();
   saveNotebookPosition(notebook.id, { pageId: 'deleted', pageIndex: 9, x: 0, y: 100, zoomMode: 'custom', zoom: 1 });
   const viewport = open(notebook);
-  await waitFor(() => expect(viewport.scrollTop).toBeCloseTo(148));
+  await waitFor(() => {
+    const clearance = parseFloat((document.querySelector('.floating-editor') as HTMLElement).style.getPropertyValue('--toolbar-clearance'));
+    expect(viewport.getBoundingClientRect().top + clearance - document.querySelector('.paper-sheet')!.getBoundingClientRect().top).toBeCloseTo(100);
+  });
   expect(screen.getByRole('button', { name: 'Show pages' }).textContent).toMatch(/Page\s*1\s*\/\s*1/);
 });

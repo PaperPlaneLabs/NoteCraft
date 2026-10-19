@@ -111,7 +111,6 @@
     working ??= clone(page);
     working.strokes = working.strokes.flatMap(s => {
       if (eraseTarget === 'highlighter' && s.tool !== 'highlighter') return [s];
-      if (eraseTarget === 'ink' && !['pen', 'brush', 'highlighter'].includes(s.tool)) return [s];
       return eraseMode === 'partial' ? eraseStroke(s, point, ink.size / 2) : strokeHit(s, point, ink.size / 2) ? [] : [s];
     });
     if (eraseTarget === 'all') { working.texts = working.texts.filter(t => !textHit(t, point)); working.objects = working.objects?.filter(o => !objectHit(o, point)); }

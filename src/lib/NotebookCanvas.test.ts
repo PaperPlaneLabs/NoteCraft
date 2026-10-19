@@ -8,7 +8,7 @@ import { defaultStylus } from './stylus';
 beforeAll(() => {
   Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
   Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: vi.fn().mockResolvedValue([]) }, configurable: true });
-  const context = Object.fromEntries(['scale', 'setTransform', 'clearRect', 'fillRect', 'drawImage', 'save', 'restore', 'beginPath', 'rect', 'clip', 'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'fill', 'stroke', 'arc', 'setLineDash'].map(name => [name, vi.fn()]));
+  const context = Object.fromEntries(['scale', 'setTransform', 'clearRect', 'fillRect', 'drawImage', 'save', 'restore', 'beginPath', 'rect', 'clip', 'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'fill', 'stroke', 'arc', 'ellipse', 'setLineDash'].map(name => [name, vi.fn()]));
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => context as unknown as CanvasRenderingContext2D);
   HTMLCanvasElement.prototype.setPointerCapture = vi.fn();
 });
@@ -23,6 +23,47 @@ function props(page: Page, onchange = vi.fn()) {
     onchange, oninsert: vi.fn(), onedit: vi.fn(), onpan: vi.fn(), onzoom: vi.fn(), onselect: vi.fn(),
   };
 }
+
+const shapeHits = [
+  ['rectangle', 150, 100], ['ellipse', 150, 100], ['triangle', 150, 100],
+  ['line', 150, 150], ['arrow', 185, 195],
+] as const;
+const shapeEraseCases = (['stroke', 'partial'] as const).flatMap(eraseMode =>
+  shapeHits.map(([shape, clientX, clientY]) => ({ eraseMode, shape, clientX, clientY })));
+
+it.each(shapeEraseCases)('erases a $shape with the default eraser in $eraseMode mode', async ({ eraseMode, shape, clientX, clientY }) => {
+  const page = createPage('blank'), onchange = vi.fn();
+  page.strokes = [
+    { id: 'shape', tool: shape, color: '#2586ed', size: 4, pressure: false, points: [[100, 100, .5], [200, 200, .5]] },
+    { id: 'untouched', tool: shape, color: '#2586ed', size: 4, pressure: false, points: [[400, 400, .5], [500, 500, .5]] },
+  ];
+  render(NotebookCanvas, { ...props(page, onchange), tool: 'eraser', eraseMode });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  await waitFor(() => expect(canvas.width).toBe(1640));
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 1, buttons: 1, pressure: .5, clientX: 50, clientY: 50 });
+  await fireEvent.pointerMove(canvas, { pointerType: 'pen', pointerId: 1, buttons: 1, pressure: .5, clientX, clientY });
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 1 });
+  expect(onchange).toHaveBeenCalledTimes(1);
+  expect(onchange.mock.calls[0][0].strokes).toEqual([page.strokes[1]]);
+  expect(page.strokes).toHaveLength(2);
+});
+
+it('keeps shapes when erasing only highlighter ink', async () => {
+  const page = createPage('blank'), onchange = vi.fn();
+  page.strokes = [
+    { id: 'shape', tool: 'rectangle', color: '#2586ed', size: 4, pressure: false, points: [[100, 100, .5], [200, 200, .5]] },
+    { id: 'highlight', tool: 'highlighter', color: '#ffca45', size: 24, pressure: false, points: [[100, 100, .5], [200, 100, .5]] },
+  ];
+  render(NotebookCanvas, { ...props(page, onchange), tool: 'eraser', eraseTarget: 'highlighter' });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  await waitFor(() => expect(canvas.width).toBe(1640));
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 1, buttons: 1, pressure: .5, clientX: 150, clientY: 100 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 1 });
+  expect(onchange).toHaveBeenCalledTimes(1);
+  expect(onchange.mock.calls[0][0].strokes).toEqual([page.strokes[0]]);
+});
 
 it('rerenders at device resolution after zoom and keeps stylus coordinates in page units', async () => {
   const page = createPage('blank'), onchange = vi.fn();

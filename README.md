@@ -64,6 +64,10 @@ Old notebook backups remain compatible. New objects are editable in backups and 
 
 PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. The physical tablet ink experience still needs hardware testing.
 
+## Floating tablet toolbar (0.3.5)
+
+Drawing controls float over the scrolling notebook instead of taking up a separate header. The compact main row keeps writing tools in reach, with ink controls directly below it. In portrait, **Insert tools** opens images, text, sticky notes, stickers, tables and study tape; wider screens show those tools in the main row. The notebook name and save indicator are in the footer, and Favorites is in Notebook options. Top and bottom toolbar placement remain available in Tools & appearance. Page jumps, Fit page and saved notebook positions account for the floating toolbar so the resumed writing is visible below it.
+
 ## Resume notebook position (0.3.4)
 
 Each notebook remembers its page, position within the page, and zoom on this device. Reopening restores that view, including horizontal panning when zoomed in. Position is saved after scrolling, when leaving the notebook, and when the app goes into the background. The saved page follows its ID if pages are inserted before it; if it is deleted, the nearest remaining page is used. View positions do not change notebook contents or backups.

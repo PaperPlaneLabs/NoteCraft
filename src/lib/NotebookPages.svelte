@@ -8,9 +8,9 @@
   import type { StylusSettings } from './stylus';
   import type { PagePosition } from './notebook-position';
 
-  let { pages, pageIndex = $bindable(0), viewport, zoom, tool, ink, shape, filled, stylusOnly, stylus, readOnly, dimmed,
+  let { pages, pageIndex = $bindable(0), viewport, topInset = 0, zoom, tool, ink, shape, filled, stylusOnly, stylus, readOnly, dimmed,
     eraseMode, eraseTarget, onchange, oninsert, onedit, onpan, onzoom, onselect }:
-    { pages: Page[]; pageIndex?: number; viewport: HTMLDivElement; zoom: number; tool: Tool; ink: InkSettings;
+    { pages: Page[]; pageIndex?: number; viewport: HTMLDivElement; topInset?: number; zoom: number; tool: Tool; ink: InkSettings;
       shape: Shape; filled: boolean; stylusOnly: boolean; stylus: StylusSettings; readOnly: boolean; dimmed: boolean;
       eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
       onchange: (page: Page) => void; oninsert: (point: Point) => void; onedit: (id: string) => void;
@@ -39,7 +39,7 @@
   }
   function updateVisible(selectCurrent = true) {
     if (!viewport || viewport.clientHeight <= 0) return;
-    const root = viewport.getBoundingClientRect(), target = root.top + Math.min(160, viewport.clientHeight / 4);
+    const root = viewport.getBoundingClientRect(), target = root.top + Math.max(topInset + 40, Math.min(160, viewport.clientHeight / 4));
     let nearest = pageIndex, distance = Infinity;
     const visible: string[] = [];
     pages.forEach((p, index) => {
@@ -67,19 +67,19 @@
   export async function scrollToPage(index: number) {
     activate(index); await tick();
     const section = sections[pages[index]?.id]; if (!viewport || !section) return;
-    viewport.scrollTo({ top: Math.max(0, viewport.scrollTop + section.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 24), left: 0 });
+    viewport.scrollTo({ top: Math.max(0, viewport.scrollTop + section.getBoundingClientRect().top - viewport.getBoundingClientRect().top - Math.max(24, topInset)), left: 0 });
     updateVisible(false);
   }
   export function viewPosition(): PagePosition | null {
     if (!viewport || viewport.clientHeight <= 0) return null;
-    const root = viewport.getBoundingClientRect(), target = root.top + Math.min(160, viewport.clientHeight / 4);
+    const root = viewport.getBoundingClientRect(), target = root.top + topInset + Math.min(40, viewport.clientHeight / 4);
     let nearest: PagePosition | null = null, distance = Infinity;
     pages.forEach((page, index) => {
       const rect = sheets[page.id]?.getBoundingClientRect(); if (!rect || rect.width <= 0 || rect.height <= 0) return;
       const gap = target < rect.top ? rect.top - target : target > rect.bottom ? target - rect.bottom : 0;
       if (gap < distance) {
         distance = gap;
-        nearest = { pageId: page.id, pageIndex: index, x: (root.left - rect.left) / zoom, y: (root.top - rect.top) / zoom };
+        nearest = { pageId: page.id, pageIndex: index, x: (root.left - rect.left) / zoom, y: (root.top + topInset - rect.top) / zoom };
       }
     });
     return nearest;
@@ -94,7 +94,7 @@
     const y = Math.max(-viewport.clientHeight / zoom, Math.min(size.height, position.y));
     viewport.scrollTo({
       left: Math.max(0, viewport.scrollLeft + rect.left + x * zoom - root.left),
-      top: Math.max(0, viewport.scrollTop + rect.top + y * zoom - root.top),
+      top: Math.max(0, viewport.scrollTop + rect.top + y * zoom - root.top - topInset),
     });
     updateVisible(false);
   }
