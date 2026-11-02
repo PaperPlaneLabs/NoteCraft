@@ -1,4 +1,4 @@
-import { clone, uid, type Page, type PageObject, type Point, type Stroke } from './model';
+import { clone, copyPage, uid, type Page, type PageObject, type Point, type Stroke } from './model';
 import { textBounds } from './geometry';
 export interface Bounds { x: number; y: number; right: number; bottom: number }
 export function selectionBounds(page: Page, selected: string[]): Bounds | null {
@@ -10,12 +10,12 @@ export function selectionBounds(page: Page, selected: string[]): Bounds | null {
   return b.x === Infinity ? null : b;
 }
 export function transformSelection(page: Page, ids: string[], dx: number, dy: number, scale = 1, origin: Point = [0, 0, .5]): Page {
-  const next = clone(page);
+  const next = copyPage(page);
   const x = (v: number) => origin[0] + (v - origin[0]) * scale + dx;
   const y = (v: number) => origin[1] + (v - origin[1]) * scale + dy;
-  for (const s of next.strokes) if (ids.includes(s.id)) { s.points = s.points.map(p => [x(p[0]), y(p[1]), p[2]]); s.size = Math.max(1, Math.min(100, s.size * scale)); }
-  for (const t of next.texts) if (ids.includes(t.id)) { t.x = x(t.x); t.y = y(t.y); t.size = Math.max(1, Math.min(200, t.size * scale)); }
-  for (const o of next.objects || []) if (ids.includes(o.id)) { o.x = x(o.x); o.y = y(o.y); o.width *= scale; o.height *= scale; if (o.kind === 'sticky' || o.kind === 'table') o.fontSize = Math.max(1, Math.min(200, o.fontSize * scale)); }
+  next.strokes = page.strokes.map(s => ids.includes(s.id) ? { ...s, points: s.points.map(p => [x(p[0]), y(p[1]), p[2]] as Point), size: Math.max(1, Math.min(100, s.size * scale)) } : s);
+  next.texts = page.texts.map(t => ids.includes(t.id) ? { ...t, x: x(t.x), y: y(t.y), size: Math.max(1, Math.min(200, t.size * scale)) } : t);
+  next.objects = page.objects?.map(o => ids.includes(o.id) ? { ...o, x: x(o.x), y: y(o.y), width: o.width * scale, height: o.height * scale, ...('fontSize' in o ? { fontSize: Math.max(1, Math.min(200, o.fontSize * scale)) } : {}) } : o);
   return next;
 }
 export type Clipping = { strokes: Stroke[]; texts: Page['texts']; objects: PageObject[] };
@@ -25,6 +25,6 @@ export function copySelection(page: Page, ids: string[]): Clipping {
 export function pasteSelection(page: Page, clipping: Clipping, offset = 24): { page: Page; ids: string[] } {
   const copied = clone(clipping), ids: string[] = [];
   for (const item of [...copied.strokes, ...copied.texts, ...copied.objects]) { item.id = uid(); ids.push(item.id); }
-  const next = clone(page); next.strokes.push(...copied.strokes); next.texts.push(...copied.texts); (next.objects ??= []).push(...copied.objects);
+  const next = copyPage(page); next.strokes.push(...copied.strokes); next.texts.push(...copied.texts); (next.objects ??= []).push(...copied.objects);
   return { page: transformSelection(next, ids, offset, offset), ids };
 }

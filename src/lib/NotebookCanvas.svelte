@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { clone, uid, type Page, type Point, type Stroke, type Shape, type Tool } from './model';
+  import { copyPage, uid, type Page, type Point, type Stroke, type Shape, type Tool } from './model';
   import { pageDimensions } from './templates';
   import { renderPage, drawStroke } from './render';
   import { insidePolygon, strokeHit, textHit, objectHit, eraseStroke, textBounds } from './geometry';
@@ -37,13 +37,14 @@
     return () => { window.removeEventListener('resize', updateDeviceRatio); cancelAnimationFrame(raf); clearTimeout(laserTimer); };
   });
   $effect(() => {
-    const source = page, snapshot = $state.snapshot(page), scale = renderScale; let stale = false;
-    const allIds = [...snapshot.strokes, ...snapshot.texts, ...(snapshot.objects || [])].map(o => o.id);
+    const source = page, scale = renderScale; let stale = false;
+    const allIds = [...source.strokes, ...source.texts, ...(source.objects || [])].map(o => o.id);
     untrack(() => { selected = selected.filter(id => allIds.includes(id)); onselect(selected.length); });
     const append = appendHint; appendHint = null;
-    if (append && renderedPage === append.source && scale === ratio && snapshot.strokes.length === append.count + 1 && snapshot.strokes.at(-1)?.id === append.id) {
+    if (append && renderedPage === append.source && scale === ratio && source.strokes.length === append.count + 1 && source.strokes.at(-1)?.id === append.id) {
       renderedPage = source; schedule(); return;
     }
+    const snapshot = source;
     document.fonts.ready.then(async () => {
       if (!base || stale) return;
       const buffer = document.createElement('canvas'); await renderPage(buffer, snapshot, scale);
@@ -97,18 +98,18 @@
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
   async function restoreBase() {
     renderedPage = null;
-    const source = page, version = ++workingVersion, buffer = document.createElement('canvas'); await renderPage(buffer, clone(source), ratio);
+    const source = page, version = ++workingVersion, buffer = document.createElement('canvas'); await renderPage(buffer, source, ratio);
     if (version === workingVersion) { base = buffer; renderedPage = source; fullPaint = true; schedule(); }
   }
   async function drawWorking() {
     if (!working) return;
     renderedPage = null;
-    const version = ++workingVersion, snapshot = clone(working), buffer = document.createElement('canvas');
+    const version = ++workingVersion, snapshot = copyPage(working), buffer = document.createElement('canvas');
     await renderPage(buffer, snapshot, ratio);
     if (working && version === workingVersion) { base = buffer; fullPaint = true; schedule(); }
   }
   function erase(point: Point) {
-    working ??= clone(page);
+    working ??= copyPage(page);
     working.strokes = working.strokes.flatMap(s => {
       if (eraseTarget === 'highlighter' && s.tool !== 'highlighter') return [s];
       return eraseMode === 'partial' ? eraseStroke(s, point, ink.size / 2) : strokeHit(s, point, ink.size / 2) ? [] : [s];
@@ -140,7 +141,7 @@
     activePointer = event.pointerId; canvas.setPointerCapture(event.pointerId);
     const p = position(event); lastClient = [event.clientX, event.clientY];
     const tape = [...(page.objects || [])].reverse().find(o => o.kind === 'tape' && objectHit(o, p));
-    if (tape && ['hand', 'tape'].includes(effectiveTool)) { const next = clone(page); const o = next.objects!.find(o => o.id === tape.id)!; if (o.kind === 'tape') o.revealed = !o.revealed; onchange(next); activePointer = null; return; }
+    if (tape && ['hand', 'tape'].includes(effectiveTool)) { const next = copyPage(page); next.objects = next.objects?.map(o => o.id === tape.id && o.kind === 'tape' ? { ...o, revealed: !o.revealed } : o); onchange(next); activePointer = null; return; }
     if (['text', 'sticky', 'sticker', 'table'].includes(effectiveTool)) {
       const existing = [...(page.objects || []), ...page.texts].reverse().find(o => 'kind' in o ? o.kind === effectiveTool && objectHit(o, p) : effectiveTool === 'text' && textHit(o, p));
       if (existing) onedit(existing.id); else oninsert(p); activePointer = null; return;
@@ -150,11 +151,11 @@
     if (effectiveTool === 'eraser') { erase(p); return; }
     if (effectiveTool === 'lasso') {
       const box = bounds();
-      if (box && p[0] >= box.x - 8 && p[0] <= box.right + 8 && p[1] >= box.y - 8 && p[1] <= box.bottom + 8) { moveStart = p; working = clone(page); }
+      if (box && p[0] >= box.x - 8 && p[0] <= box.right + 8 && p[1] >= box.y - 8 && p[1] <= box.bottom + 8) { moveStart = p; working = copyPage(page); }
       else {
         selected = []; onselect(0); lasso = [p];
         const hit = [...(page.objects || [])].reverse().find(o => objectHit(o, p)) || [...page.texts].reverse().find(t => textHit(t, p));
-        if (hit) { selected = [hit.id]; onselect(1); moveStart = p; working = clone(page); lasso = []; }
+        if (hit) { selected = [hit.id]; onselect(1); moveStart = p; working = copyPage(page); lasso = []; }
       }
       schedule(); return;
     }
@@ -199,7 +200,7 @@
     activePointer = null; workingVersion++;
     const cancelled = event.type === 'pointercancel';
     if (!cancelled && live) {
-      const next = clone(page); next.strokes.push(live);
+      const next = copyPage(page); next.strokes.push(live);
       // Text and study tape render above ink; appending directly would cover them.
       if (renderedPage === page && page.texts.length === 0 && !page.objects?.some(object => object.kind === 'tape')) {
         const ctx = base.getContext('2d')!; ctx.save(); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); drawStroke(ctx, live); ctx.restore();
@@ -207,9 +208,9 @@
       }
       onchange(next);
     }
-    else if (!cancelled && working && JSON.stringify(working) !== JSON.stringify(page)) onchange(working);
+    else if (!cancelled && working && (working.strokes.length !== page.strokes.length || working.strokes.some((s, i) => s !== page.strokes[i]) || working.texts.length !== page.texts.length || working.texts.some((t, i) => t !== page.texts[i]) || working.objects?.length !== page.objects?.length || working.objects?.some((o, i) => o !== page.objects?.[i]))) onchange(working);
     else if (!cancelled && effectiveTool === 'tape' && lasso.length === 2) {
-      const a = lasso[0], b = lasso[1], next = clone(page);
+      const a = lasso[0], b = lasso[1], next = copyPage(page);
       if (Math.abs(b[0] - a[0]) > 8 && Math.abs(b[1] - a[1]) > 8) { (next.objects ??= []).push({ id: uid(), kind: 'tape', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]), color: ink.color, revealed: false }); onchange(next); }
     } else if (!cancelled && lasso.length > 2) {
       const included = (x: number, y: number) => insidePolygon([x, y, .5], lasso);
@@ -221,7 +222,7 @@
   }
   export function deleteSelection() {
     if (!selected.length) return;
-    const next = clone(page); next.strokes = next.strokes.filter(s => !selected.includes(s.id)); next.texts = next.texts.filter(t => !selected.includes(t.id)); next.objects = next.objects?.filter(o => !selected.includes(o.id));
+    const next = copyPage(page); next.strokes = next.strokes.filter(s => !selected.includes(s.id)); next.texts = next.texts.filter(t => !selected.includes(t.id)); next.objects = next.objects?.filter(o => !selected.includes(o.id));
     selected = []; onselect(0); onchange(next);
   }
   export function finishInteraction() { if (activePointer !== null) finish({ pointerId: activePointer, type: 'pointerup' } as PointerEvent); }

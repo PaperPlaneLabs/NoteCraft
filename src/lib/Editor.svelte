@@ -6,7 +6,7 @@
   import PagePreview from './PagePreview.svelte';
   import NotebookPages from './NotebookPages.svelte';
   import TemplatePicker from './TemplatePicker.svelte';
-  import { PAPER_LABELS, uid, clone, PageHistory, STICKERS, type Notebook, type Page, type Point, type Tool, type Shape, type PageObject, type Sticker } from './model';
+  import { PAPER_LABELS, uid, clone, copyPage, immutablePage, PageHistory, STICKERS, type Notebook, type Page, type Point, type Tool, type Shape, type PageObject, type Sticker } from './model';
   import { pageDimensions, blankPageFrom, applyTemplate, type PageTemplate } from './templates';
   import { exportPdf, exportPng, imageObject } from './files';
   import { preferences, inkFor, isDark } from './preferences.svelte';
@@ -71,22 +71,23 @@
     ].filter(item => item.text.toLowerCase().includes(needle)).map(item => ({ ...item, index })));
   });
   function history(id = page.id) { if (!histories.has(id)) histories.set(id, new PageHistory()); return histories.get(id)!; }
-  function commit(next: Page) { const index = notebook.pages.findIndex(p => p.id === next.id); if (index < 0) return; history(next.id).record(notebook.pages[index]); notebook.pages[index] = next; notebook.updated = Date.now(); historyRevision++; }
+  function commit(next: Page) { const index = notebook.pages.findIndex(p => p.id === next.id); if (index < 0) return; next = immutablePage(next); history(next.id).record(notebook.pages[index], next); notebook.pages[index] = next; notebook.updated = Date.now(); historyRevision++; }
   function undo() { const previous = history().undo(page); if (previous) { notebook.pages[pageIndex] = previous; notebook.updated = Date.now(); historyRevision++; } }
   function redo() { const next = history().redo(page); if (next) { notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; } }
   async function changePage(index: number) { selectedCount = 0; await canvasView?.scrollToPage(index); }
-  function addPage() { notebook.pages.push(blankPageFrom(page)); notebook.updated = Date.now(); changePage(notebook.pages.length - 1); }
+  function addPage() { notebook.pages.push(immutablePage(blankPageFrom(page))); notebook.updated = Date.now(); changePage(notebook.pages.length - 1); }
   function duplicatePage() {
     const copy = clone(page); copy.id = uid(); [...copy.strokes, ...copy.texts, ...(copy.objects || [])].forEach(o => o.id = uid());
-    notebook.pages.splice(pageIndex + 1, 0, copy); notebook.updated = Date.now(); changePage(pageIndex + 1); menu = false;
+    notebook.pages.splice(pageIndex + 1, 0, immutablePage(copy)); notebook.updated = Date.now(); changePage(pageIndex + 1); menu = false;
   }
   function setTemplate(template: PageTemplate, all: boolean, fitContent: boolean, keepBackground: boolean) {
     const indices = all ? notebook.pages.map((_, index) => index) : [pageIndex];
     for (const index of indices) {
       const previous = notebook.pages[index];
       if (!histories.has(previous.id)) histories.set(previous.id, new PageHistory());
-      histories.get(previous.id)!.record(previous);
-      notebook.pages[index] = applyTemplate(previous, template, fitContent, keepBackground);
+      const next = immutablePage(applyTemplate(previous, template, fitContent, keepBackground));
+      histories.get(previous.id)!.record(previous, next);
+      notebook.pages[index] = next;
     }
     notebook.updated = Date.now(); historyRevision++; paperModal = false;
     onmessage(all ? `Template applied to all ${indices.length} pages. Undo is available on each page.` : 'Page template saved. New pages will use this template.');
@@ -137,7 +138,7 @@
     if (cut) canvasView.deleteSelection(); onmessage(cut ? 'Selection cut. Paste it on any page in this notebook.' : 'Selection copied to the notebook clipboard.');
   }
   function pasteClipping(c = clippings[0]) { if (c) { readOnly = false; tool = 'lasso'; void tick().then(() => canvasView?.paste(c)); clipboardOpen = false; } }
-  function addObject(o: PageObject) { const next = clone(page); (next.objects ??= []).push(o); commit(next); tool = 'lasso'; void tick().then(() => canvasView?.select([o.id])); }
+  function addObject(o: PageObject) { const next = copyPage(page); (next.objects ??= []).push(o); commit(next); tool = 'lasso'; void tick().then(() => canvasView?.select([o.id])); }
   function beginInsert(point: Point) {
     insertPoint = point; editId = ''; textValue = ''; handwriting = false;
     if (tool === 'image') imageInput.click();
@@ -160,7 +161,7 @@
     const [x, y] = insertPoint;
     if (objectModal === 'text') {
       if (!textValue.trim()) return;
-      const next = clone(page), value = { id: editId || uid(), x, y, text: textValue.trim(), size: textSize, color: preferences.inks.text.color, handwritten: handwriting };
+      const next = copyPage(page), value = { id: editId || uid(), x, y, text: textValue.trim(), size: textSize, color: preferences.inks.text.color, handwritten: handwriting };
       if (editId) next.texts = next.texts.map(t => t.id === editId ? value : t); else next.texts.push(value); commit(next);
     } else {
       const previous = page.objects?.find(o => o.id === editId);
@@ -171,7 +172,7 @@
       else object = { ...frame, width: previous?.width || Math.min(dimensions.width - 40, tableColumns * 160), height: previous?.height || Math.min(dimensions.height - 40, tableRows * 65), kind: 'table', cells: clone(tableCells), color: preferences.inks.shape.color, fontSize: 18 };
       object.x = Math.max(20, Math.min(object.x, dimensions.width - object.width - 20));
       object.y = Math.max(20, Math.min(object.y, dimensions.height - object.height - 20));
-      if (editId) { const next = clone(page); next.objects = next.objects?.map(o => o.id === editId ? object : o); commit(next); } else addObject(object);
+      if (editId) { const next = copyPage(page); next.objects = next.objects?.map(o => o.id === editId ? object : o); commit(next); } else addObject(object);
     }
     objectModal = null; insertPoint = null; editId = '';
   }

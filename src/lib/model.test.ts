@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clone, createPage, PageHistory, validateLibrary } from './model';
+import { clone, copyPage, createPage, immutablePage, PageHistory, validateLibrary } from './model';
 import { seedLibrary } from './seed';
 import { insidePolygon, segmentDistance, strokeHit } from './geometry';
 
@@ -30,6 +30,21 @@ describe('editable notebook backups', () => {
 });
 
 describe('page history', () => {
+  it('reuses unchanged ink and reverses only added, replaced or removed objects', () => {
+    const page = createPage(); page.strokes = [
+      {id:'kept',tool:'pen',color:'#293444',size:4,pressure:true,points:[[1,2,.5]]},
+      {id:'erased',tool:'pen',color:'#293444',size:4,pressure:true,points:[[3,4,.5]]},
+    ];
+    const before = immutablePage(page), changed = copyPage(before);
+    changed.strokes = [before.strokes[0], { ...before.strokes[1], id:'replacement' }];
+    const after = immutablePage(changed), history = new PageHistory(); history.record(before, after);
+    const undone = history.undo(after)!;
+    expect(undone).toEqual(before); expect(undone.strokes[0]).toBe(before.strokes[0]);
+    expect(undone.strokes[0].points).toBe(after.strokes[0].points);
+    const redone = history.redo(undone)!;
+    expect(redone).toEqual(after); expect(redone.strokes[1]).toBe(after.strokes[1]);
+    expect(() => redone.strokes[0].points.push([7,8,.5])).toThrow();
+  });
   it('keeps independent page histories and clears redo after a new edit', () => {
     const first = createPage(), second = createPage('grid');
     const a = new PageHistory(), b = new PageHistory();

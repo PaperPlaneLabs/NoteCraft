@@ -15,6 +15,25 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
+it('saves completed strokes while the next stroke is still being drawn', async () => {
+    render(App); await screen.findByRole('heading', { name: 'All notes' });
+    await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+    await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Uninterrupted writing' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+    const canvas = screen.getByTestId('ink-canvas');
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+    await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 77, buttons: 1, pressure: .5, clientX: 100, clientY: 100 });
+    await fireEvent.pointerMove(canvas, { pointerType: 'pen', pointerId: 77, buttons: 1, pressure: .7, clientX: 150, clientY: 160 });
+    await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 77 });
+    await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 78, buttons: 1, pressure: .5, clientX: 200, clientY: 200 });
+    await waitFor(async () => {
+      const page = (await loadLibrary())?.notebooks.find(n => n.title === 'Uninterrupted writing')?.pages[0];
+      expect(page?.strokes[0].points).toEqual([[100, 100, .5], [150, 160, .7]]);
+      expect(page?.strokes).toHaveLength(1);
+    });
+    await fireEvent.pointerCancel(canvas, { pointerType: 'pen', pointerId: 78 });
+});
+
 it('persists stylus controls, toggles pen/eraser from the hardware event and respects shortcut Off', async () => {
   render(App); await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));

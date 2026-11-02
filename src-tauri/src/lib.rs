@@ -1,14 +1,13 @@
 use serde_json::Value;
 use std::{
     fs,
-    io::Write,
-    path::Path,
     sync::{Arc, Mutex},
 };
 use tauri::{Manager, State};
+mod database;
 
 #[derive(Default)]
-struct LibraryLock(Arc<Mutex<()>>);
+struct LibraryStore(Arc<Mutex<Option<database::Store>>>);
 
 #[cfg(target_os = "android")]
 struct AndroidExport(tauri::plugin::PluginHandle<tauri::Wry>);
@@ -57,59 +56,38 @@ async fn share_export(
     }
 }
 
-fn persist(root: &Path, library: &Value) -> Result<(), String> {
-    if library.get("version").and_then(Value::as_u64) != Some(1)
-        || !library.get("notebooks").is_some_and(Value::is_array)
-    {
-        return Err("Invalid notebook library".into());
-    }
-    fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    let path = root.join("library.json");
-    let temp = root.join("library.pending.json");
-    let bytes = serde_json::to_vec(library).map_err(|e| e.to_string())?;
-    let mut file = fs::File::create(&temp).map_err(|e| e.to_string())?;
-    file.write_all(&bytes).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    drop(file);
-    if path.exists() {
-        fs::copy(&path, root.join("library.backup.json")).map_err(|e| e.to_string())?;
-    }
-    fs::rename(&temp, &path).map_err(|e| e.to_string())
-}
-
 #[tauri::command]
 async fn load_library(
     app: tauri::AppHandle,
-    state: State<'_, LibraryLock>,
-) -> Result<Option<Value>, String> {
+    state: State<'_, LibraryStore>,
+) -> Result<database::StoredState, String> {
     let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let lock = state.0.clone();
+    let store = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = lock.lock().map_err(|e| e.to_string())?;
-        let path = root.join("library.json");
-        if !path.exists() {
-            return Ok(None);
+        let mut guard = store.lock().map_err(|e| e.to_string())?;
+        if guard.is_none() {
+            *guard = Some(database::Store::open(&root)?);
         }
-        let bytes = fs::read(path).map_err(|e| e.to_string())?;
-        serde_json::from_slice(&bytes).map(Some).map_err(|e| {
-            format!("The saved library could not be read. Its files have been preserved: {e}")
-        })
+        guard.as_mut().unwrap().read()
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn save_library(
+async fn apply_library_changes(
     app: tauri::AppHandle,
-    library: Value,
-    state: State<'_, LibraryLock>,
-) -> Result<(), String> {
+    batch: database::ChangeBatch,
+    state: State<'_, LibraryStore>,
+) -> Result<i64, String> {
     let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let lock = state.0.clone();
+    let store = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = lock.lock().map_err(|e| e.to_string())?;
-        persist(&root, &library)
+        let mut guard = store.lock().map_err(|e| e.to_string())?;
+        if guard.is_none() {
+            *guard = Some(database::Store::open(&root)?);
+        }
+        guard.as_mut().unwrap().apply(batch)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -118,7 +96,7 @@ async fn save_library(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(LibraryLock::default())
+        .manage(LibraryStore::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(
@@ -136,45 +114,9 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             load_library,
-            save_library,
+            apply_library_changes,
             share_export
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn saves_atomically_and_retains_the_previous_library() {
-        let root = std::env::temp_dir().join(format!(
-            "notetaker-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let first = serde_json::json!({"version": 1, "notebooks": [], "folders": []});
-        let next = serde_json::json!({"version": 1, "notebooks": [], "folders": ["University"]});
-        persist(&root, &first).unwrap();
-        persist(&root, &next).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&fs::read(root.join("library.json")).unwrap()).unwrap(),
-            next
-        );
-        assert_eq!(
-            serde_json::from_slice::<Value>(&fs::read(root.join("library.backup.json")).unwrap())
-                .unwrap(),
-            first
-        );
-        assert!(!root.join("library.pending.json").exists());
-        assert!(persist(&root, &serde_json::json!({"version": 99})).is_err());
-        assert_eq!(
-            serde_json::from_slice::<Value>(&fs::read(root.join("library.json")).unwrap()).unwrap(),
-            next
-        );
-        fs::remove_dir_all(root).unwrap();
-    }
 }

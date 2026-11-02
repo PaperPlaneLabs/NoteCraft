@@ -9,7 +9,15 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:1420`. The browser preview stores notes in IndexedDB. The Tauri app stores notes in its private application data directory using atomic file replacement, and keeps the previous saved library as `library.backup.json`. Browser and native app libraries are separate; Settings can export and import a backup between them.
+Open `http://localhost:1420`. The browser preview stores notes in IndexedDB. The native Android and Windows apps store notes in SQLite in their private application data directory. Browser and native app libraries are separate; Settings can export and import a backup between them.
+
+## Incremental storage
+
+Native notes use `library.sqlite3`, with separate records for notebook/page metadata, strokes, text, and objects. Image/background data is stored once in an attachment table. Completed edits are batched on a 250 ms deadline and applied by a background writer in atomic transactions, using WAL and full synchronization. Continuous writing does not postpone completed strokes indefinitely. The Saved indicator follows a successful commit; failed saves keep their pending batch for an idempotent retry. Concurrent writers are checked by revision so a stale window cannot overwrite newer notes.
+
+Existing `library.json` notes migrate automatically in one transaction. The JSON file is preserved unchanged as the pre-migration copy; subsequent edits live in SQLite. Browser libraries migrate from the old single IndexedDB record to individual records while retaining the original record. Editable `.notetaker` JSON exports/imports keep their existing format. Use the app's export for a portable backup; copying only a live SQLite database file can miss data in its WAL.
+
+Completed page data is immutable. New strokes reuse existing point arrays, and undo stores the changed items and metadata rather than deep copies of entire pages. Storage order keys allow an eraser to remove or split an early stroke without rewriting every later stroke. Unreferenced native attachments are reclaimed when the database is next opened, after the previous session's undo history has ended.
 
 ## Android tablet
 
@@ -109,4 +117,4 @@ npm run build
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 ```
 
-The tests cover damaged backups, unique IDs, page history, eraser/lasso geometry, native save replacement/backup behaviour, and a DOM integration flow that creates a notebook, adds page text, undoes/redoes, and reloads saved content. Rendering and stylus behaviour require a device or browser check in addition to these tests.
+The tests cover damaged backups, unique IDs, shared-data page history, eraser/lasso geometry, SQLite migration and rollback, idempotent retries, revision conflicts, incremental payloads, browser migration, and DOM integration flows that create/edit notebooks and reload saved content. Rendering and stylus behaviour require a device or browser check in addition to these tests.

@@ -4,7 +4,7 @@
   let { page }: { page: Page } = $props();
   let canvas: HTMLCanvasElement;
   $effect(() => {
-    const snapshot = $state.snapshot(page);
+    const snapshot = page;
     let cancelled = false;
     document.fonts.ready.then(async () => {
       if (cancelled || !canvas) return;

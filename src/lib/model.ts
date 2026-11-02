@@ -77,6 +77,29 @@ export const PAPER_LABELS: Record<Paper, string> = {
 };
 export const uid = () => crypto.randomUUID();
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+// Completed page data is immutable. Frozen properties also let Svelte read
+// point arrays directly without creating a reactive proxy for every coordinate.
+export function immutablePage(page: Page): Page {
+  if (Object.isFrozen(page)) return page;
+  for (const stroke of page.strokes) if (!Object.isFrozen(stroke)) {
+    for (const point of stroke.points) Object.freeze(point);
+    Object.freeze(stroke.points); Object.freeze(stroke);
+  }
+  for (const text of page.texts) Object.freeze(text);
+  for (const object of page.objects || []) if (!Object.isFrozen(object)) {
+    if (object.kind === 'table') { object.cells.forEach(Object.freeze); Object.freeze(object.cells); }
+    Object.freeze(object);
+  }
+  Object.freeze(page.strokes); Object.freeze(page.texts); if (page.objects) Object.freeze(page.objects);
+  return Object.freeze(page);
+}
+export function copyPage(page: Page): Page {
+  return { ...page, strokes: [...page.strokes], texts: [...page.texts], ...(page.objects ? { objects: [...page.objects] } : {}) };
+}
+export function prepareLibrary(library: Library): Library {
+  for (const notebook of library.notebooks) notebook.pages = notebook.pages.map(immutablePage);
+  return library;
+}
 export function createPage(paper: Paper = 'dotted', color = '#fffefb'): Page {
   return { id: uid(), paper, color, strokes: [], texts: [], objects: [] };
 }
@@ -133,12 +156,49 @@ export function validateLibrary(value: unknown): Library {
   return lib;
 }
 
+type Entity = Stroke | TextItem | PageObject;
+type ListChange = { before: { index: number; item: Entity }[]; after: { index: number; item: Entity }[] };
+type PageMetadata = Omit<Page, 'strokes' | 'texts' | 'objects'>;
+type PageChange = { before: PageMetadata; after: PageMetadata; beforeObjects: boolean; afterObjects: boolean; lists: Record<'strokes' | 'texts' | 'objects', ListChange> };
+function pageMetadata(page: Page): PageMetadata { const { strokes, texts, objects, ...metadata } = page; return metadata; }
+function pageChange(before: Page, after: Page): PageChange {
+  const lists = {} as PageChange['lists'];
+  for (const field of ['strokes', 'texts', 'objects'] as const) {
+    const a = before[field] || [], b = after[field] || [];
+    const old = new Map(a.map(item => [item.id, item])), next = new Map(b.map(item => [item.id, item]));
+    const reordered = a.filter(item => next.has(item.id)).map(item => item.id).join() !== b.filter(item => old.has(item.id)).map(item => item.id).join();
+    lists[field] = {
+      before: a.flatMap((item, index) => reordered || next.get(item.id) !== item ? [{ index, item }] : []),
+      after: b.flatMap((item, index) => reordered || old.get(item.id) !== item ? [{ index, item }] : []),
+    };
+  }
+  return { before: pageMetadata(before), after: pageMetadata(after), beforeObjects: before.objects !== undefined, afterObjects: after.objects !== undefined, lists };
+}
+function applyPageChange(current: Page, change: PageChange, side: 'before' | 'after'): Page {
+  const page = { ...change[side] } as Page;
+  for (const field of ['strokes', 'texts', 'objects'] as const) {
+    if (field === 'objects' && !(side === 'before' ? change.beforeObjects : change.afterObjects)) continue;
+    const edit = change.lists[field], ids = new Set([...edit.before, ...edit.after].map(e => e.item.id));
+    const result = (current[field] || []).filter(item => !ids.has(item.id)) as Entity[];
+    for (const { index, item } of edit[side]) result.splice(index, 0, item);
+    (page[field] as Entity[]) = result;
+  }
+  return immutablePage(page);
+}
 export class PageHistory {
-  private past: Page[] = [];
-  private future: Page[] = [];
+  private past: (PageChange | Page)[] = [];
+  private future: PageChange[] = [];
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
-  record(page: Page) { this.past.push(clone(page)); if (this.past.length > 60) this.past.shift(); this.future = []; }
-  undo(current: Page) { const previous = this.past.pop(); if (!previous) return; this.future.push(clone(current)); return previous; }
-  redo(current: Page) { const next = this.future.pop(); if (!next) return; this.past.push(clone(current)); return next; }
+  record(page: Page, next?: Page) {
+    const before = Object.isFrozen(page) ? page : immutablePage(clone(page));
+    this.past.push(next ? pageChange(before, next) : before);
+    if (this.past.length > 60) this.past.shift(); this.future = [];
+  }
+  undo(current: Page) {
+    const previous = this.past.pop(); if (!previous) return;
+    const edit = 'lists' in previous ? previous : pageChange(previous, current);
+    this.future.push(edit); return applyPageChange(current, edit, 'before');
+  }
+  redo(current: Page) { const edit = this.future.pop(); if (!edit) return; this.past.push(edit); return applyPageChange(current, edit, 'after'); }
 }

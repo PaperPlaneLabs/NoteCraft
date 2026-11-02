@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import LibraryView from './lib/LibraryView.svelte';
   import Editor from './lib/Editor.svelte';
   import Icon from './lib/Icon.svelte';
-  import { loadLibrary, saveLibrary } from './lib/storage';
+  import { createPersistence, openLibrary, saveLibrary } from './lib/storage';
   import { seedLibrary } from './lib/seed';
-  import { clone, uid, createNotebook, validateLibrary, type Library } from './lib/model';
+  import { clone, uid, createNotebook, prepareLibrary, immutablePage, validateLibrary, type Library } from './lib/model';
   import { imagePage, importPdf, saveFile } from './lib/files';
   import { preferences, isDark, loadPreferences, savePreferences } from './lib/preferences.svelte';
 
@@ -20,12 +20,15 @@
   let busy = $state(false);
   let toastTimer: ReturnType<typeof setTimeout>;
   let revision = 0;
+  const persistence = createPersistence();
+  let saveTimer: ReturnType<typeof setTimeout> | undefined, retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSaveError = '';
   const activeIndex = $derived(library.notebooks.findIndex(n => n.id === activeId));
 
   function message(text: string, error = false) { clearTimeout(toastTimer); toast = text; toastError = error; toastTimer = setTimeout(() => toast = '', error ? 10_000 : 4500); }
   async function hydrate() {
     loadError = ''; ready = false;
-    try { library = await loadLibrary() || seedLibrary(); ready = true; }
+    try { library = await openLibrary(persistence) || prepareLibrary(seedLibrary()); ready = true; }
     catch (e) { loadError = e instanceof Error ? e.message : String(e); }
   }
   onMount(() => {
@@ -37,9 +40,14 @@
     window.history.replaceState(null, '');
     const pop = (event: PopStateEvent) => activeId = event.state?.notebookId || '';
     window.addEventListener('popstate', pop);
-    const flush = () => { if (document.visibilityState === 'hidden' && ready && !loadError) void saveLibrary(clone(library)).catch(() => {}); };
+    const flush = () => { if (document.visibilityState === 'hidden' && ready && !loadError) void persist(); };
     document.addEventListener('visibilitychange', flush);
-    return () => { media.removeEventListener('change', themeChanged); document.removeEventListener('visibilitychange', flush); window.removeEventListener('popstate', pop); clearTimeout(toastTimer); };
+    return () => {
+      media.removeEventListener('change', themeChanged); document.removeEventListener('visibilitychange', flush);
+      window.removeEventListener('popstate', pop); clearTimeout(toastTimer);
+      clearTimeout(saveTimer); clearTimeout(retryTimer);
+      if (ready && !loadError) void saveLibrary(library, persistence).catch(() => {});
+    };
   });
   $effect(() => {
     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
@@ -47,27 +55,42 @@
   });
   $effect(() => {
     if (!ready || loadError) return;
-    const snapshot = $state.snapshot(library), thisRevision = ++revision;
+    // Content edits replace pages. Observe those references and notebook metadata
+    // without copying every coordinate in every notebook after each pen stroke.
+    library.version; library.folders.slice();
+    for (const { pages, ...metadata } of library.notebooks) { Object.values(metadata); pages.slice(); }
+    revision++;
     saveState = 'Saving…';
-    const timer = setTimeout(() => {
-      saveLibrary(snapshot).then(() => { if (thisRevision === revision) saveState = 'Saved on device'; })
-        .catch(e => { saveState = 'Save failed'; message(`Couldn't save your notes: ${e instanceof Error ? e.message : String(e)}`, true); });
-    }, 250);
-    return () => clearTimeout(timer);
+    // Keep the first deadline while more edits arrive: continuous writing must
+    // not indefinitely postpone saving previously completed strokes.
+    untrack(() => { if (!saveTimer) saveTimer = setTimeout(() => void persist(), 250); });
   });
+  async function persist() {
+    clearTimeout(saveTimer); saveTimer = undefined; clearTimeout(retryTimer);
+    const savingRevision = revision;
+    try { await saveLibrary(library, persistence); lastSaveError = ''; if (savingRevision === revision) saveState = 'Saved on device'; }
+    catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      if (lastSaveError !== error) message(`Couldn't save your notes: ${error}`, true);
+      lastSaveError = error;
+      saveState = 'Save failed';
+      if (!error.includes('changed in another')) retryTimer = setTimeout(() => void persist(), 1000);
+    }
+  }
   function open(id: string) { const note = library.notebooks.find(n => n.id === id); if (note) note.updated = Date.now(); activeId = id; window.history.pushState({ notebookId: id }, ''); }
   async function importFile(file: File) {
     busy = true;
     try {
       if (/\.pdf$/i.test(file.name)) {
-        const notebook = await importPdf(file, message); library.notebooks.unshift(notebook); open(notebook.id); message('PDF imported. Make it your own.');
+        const notebook = await importPdf(file, message); notebook.pages = notebook.pages.map(immutablePage); library.notebooks.unshift(notebook); open(notebook.id); message('PDF imported. Make it your own.');
       } else if (file.type.startsWith('image/')) {
-        const notebook = createNotebook(file.name.replace(/\.[^.]+$/, ''), '#719c89', 'blank'); notebook.pages = [await imagePage(file)]; library.notebooks.unshift(notebook); open(notebook.id); message('Image imported. You can write right on it.');
+        const notebook = createNotebook(file.name.replace(/\.[^.]+$/, ''), '#719c89', 'blank'); notebook.pages = [immutablePage(await imagePage(file))]; library.notebooks.unshift(notebook); open(notebook.id); message('Image imported. You can write right on it.');
       } else {
         if (file.size > 100 * 1024 * 1024) throw new Error('Choose a backup smaller than 100 MB.');
         const backup = validateLibrary(JSON.parse(await file.text()));
         const imported = clone(backup.notebooks);
         imported.forEach(n => { n.id = uid(); n.pages.forEach(p => { p.id = uid(); p.strokes.forEach(s => s.id = uid()); p.texts.forEach(t => t.id = uid()); p.objects?.forEach(o => o.id = uid()); }); });
+        imported.forEach(n => n.pages = n.pages.map(immutablePage));
         library.notebooks.push(...imported); library.folders = [...new Set([...library.folders, ...backup.folders])];
         message(`${imported.length} notebooks imported. Your existing notes are safe.`);
       }

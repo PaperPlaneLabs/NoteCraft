@@ -4,7 +4,7 @@
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import PagePreview from './PagePreview.svelte';
-  import { createNotebook, COVER_COLORS, PAPER_LABELS, type Library, type Paper, type Notebook } from './model';
+  import { createNotebook, immutablePage, COVER_COLORS, PAPER_LABELS, type Library, type Paper, type Notebook } from './model';
   let { library = $bindable(), onopen, onimport, onbackup, saveState, busy }:
     { library: Library; onopen: (id: string) => void; onimport: (file: File) => void; onbackup: () => void; saveState: string; busy: boolean } = $props();
   let filter = $state('all');
@@ -35,7 +35,7 @@
   });
   function create() {
     const note = createNotebook(title, cover, paper, folder);
-    library.notebooks.unshift(note); createOpen = false; title = ''; onopen(note.id);
+    note.pages = note.pages.map(immutablePage); library.notebooks.unshift(note); createOpen = false; title = ''; onopen(note.id);
   }
   function addFolder() {
     const name = newFolder.trim(); if (!name || library.folders.includes(name) || nav.some(n => n.id === name)) return;

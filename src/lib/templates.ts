@@ -1,4 +1,4 @@
-import { clone, createPage, type Page, type PageFormat, type Paper } from './model';
+import { copyPage, createPage, type Page, type PageFormat, type Paper } from './model';
 import { transformSelection } from './selection';
 
 // Logical canvas pixels. Existing pages keep their original A4 dimensions.
@@ -41,7 +41,7 @@ export function templateOf(page: Page): PageTemplate {
 export function blankPageFrom(page: Page): Page { return { ...createPage(), ...templateOf(page) }; }
 export function applyTemplate(page: Page, template: PageTemplate, fitContent = true, keepBackground = false): Page {
   const old = pageDimensions(page), target = pageDimensions(template);
-  let next = clone(page);
+  let next = copyPage(page);
   if (fitContent && (old.width !== target.width || old.height !== target.height)) {
     const scale = Math.min(target.width / old.width, target.height / old.height);
     const ids = [...page.strokes, ...page.texts, ...(page.objects || [])].map(o => o.id);
