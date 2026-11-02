@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import App from './App.svelte';
 import { loadLibrary } from './lib/storage';
 import { pageDimensions } from './lib/templates';
+import { preferences } from './lib/preferences.svelte';
 
 beforeAll(() => {
   // A DOM-level behaviour check, not a visual or physical stylus test.
@@ -14,6 +15,53 @@ beforeAll(() => {
   HTMLCanvasElement.prototype.setPointerCapture = vi.fn();
 });
 afterEach(cleanup);
+
+it('previews stylus alignment without changing notes, saves across reload, and can restore zero', async () => {
+  preferences.stylus.offsetX = 0; preferences.stylus.offsetY = 0;
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  const libraryBefore = await loadLibrary();
+  await fireEvent.click(screen.getByRole('button', { name: 'Settings & backup' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Test & adjust stylus' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Move ink up 1 pixel' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Move ink up 1 pixel' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Move ink right 1 pixel' }));
+  expect(preferences.stylus.offsetY).toBe(0);
+  expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).stylus.offsetY).toBe(0);
+  const pad = screen.getByTestId('ink-canvas');
+  pad.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 580 } as DOMRect);
+  await fireEvent.pointerDown(pad, { pointerType: 'pen', pointerId: 1, buttons: 1, pressure: .5, clientX: 100, clientY: 100 });
+  await fireEvent.pointerUp(pad, { pointerType: 'pen', pointerId: 1 });
+  expect((screen.getByRole('button', { name: 'Clear pad' }) as HTMLButtonElement).disabled).toBe(false);
+  await fireEvent.click(screen.getByRole('button', { name: 'No offset' }));
+  expect(screen.getByRole('button', { name: 'No offset' }).getAttribute('aria-pressed')).toBe('true');
+  await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(preferences.stylus.offsetY).toBe(0);
+  expect(await loadLibrary()).toEqual(libraryBefore);
+  await fireEvent.click(screen.getByRole('button', { name: 'Test & adjust stylus' }));
+  expect((screen.getByRole('spinbutton', { name: 'Vertical offset (pixels)' }) as HTMLInputElement).value).toBe('0');
+  expect((screen.getByRole('button', { name: 'Clear pad' }) as HTMLButtonElement).disabled).toBe(true);
+  await fireEvent.change(screen.getByRole('spinbutton', { name: 'Horizontal offset (pixels)' }), { target: { value: '1.5' } });
+  await fireEvent.change(screen.getByRole('spinbutton', { name: 'Vertical offset (pixels)' }), { target: { value: '-2' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save offset' }));
+  expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).stylus).toMatchObject({ offsetX: 1.5, offsetY: -2 });
+  cleanup(); preferences.stylus.offsetX = 0; preferences.stylus.offsetY = 0;
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  expect(preferences.stylus).toMatchObject({ offsetX: 1.5, offsetY: -2 });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Aligned notes' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  const canvas = screen.getByTestId('ink-canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 2, buttons: 1, pressure: .5, clientX: 100, clientY: 100 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 2 });
+  await waitFor(async () => expect((await loadLibrary())?.notebooks.find(n => n.title === 'Aligned notes')?.pages[0].strokes[0].points).toEqual([[101.5, 98, .5]]));
+  await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Test & adjust stylus' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Reset to zero' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Save offset' }));
+  expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).stylus).toMatchObject({ offsetX: 0, offsetY: 0 });
+  expect((await loadLibrary())?.notebooks.find(n => n.title === 'Aligned notes')?.pages[0].strokes[0].points).toEqual([[101.5, 98, .5]]);
+});
 
 it('saves completed strokes while the next stroke is still being drawn', async () => {
     render(App); await screen.findByRole('heading', { name: 'All notes' });

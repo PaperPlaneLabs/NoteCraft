@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import PagePreview from './PagePreview.svelte';
+  import StylusCalibration from './StylusCalibration.svelte';
   import { createNotebook, immutablePage, COVER_COLORS, PAPER_LABELS, type Library, type Paper, type Notebook } from './model';
   let { library = $bindable(), onopen, onimport, onbackup, saveState, busy }:
     { library: Library; onopen: (id: string) => void; onimport: (file: File) => void; onbackup: () => void; saveState: string; busy: boolean } = $props();
@@ -13,6 +14,7 @@
   let view = $state('grid');
   let createOpen = $state(false);
   let settingsOpen = $state(false);
+  let calibrationOpen = $state(false);
   let folderOpen = $state(false);
   let newFolder = $state('');
   let title = $state('');
@@ -118,9 +120,11 @@
 {#if settingsOpen}
   <Modal title="Your notes, your device" onclose={() => settingsOpen = false}>
     <div class="settings-section"><h3>Appearance</h3><div class="segmented-control">{#each ['light','dark','system'] as value}<button class:chosen={preferences.theme === value} onclick={() => preferences.theme = value as typeof preferences.theme}>{value}</button>{/each}</div></div>
+    <div class="settings-section"><h3>Stylus alignment</h3><p class="fine-print">Test your pen tip alignment and try a small correction before saving.</p><button class="secondary-button full-width" onclick={() => { settingsOpen = false; calibrationOpen = true; }}><Icon name="pen" size={18}/>Test & adjust stylus</button></div>
     <div class="settings-info"><Icon name="book" size={28}/><p>Notebooks save automatically on this device. Export a backup to keep an extra copy or move them to another device.</p></div>
     <button class="secondary-button full-width" disabled={busy} onclick={onbackup}><Icon name="export" size={19}/>Export all notebooks</button>
     <button class="secondary-button full-width" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={19}/>Import a backup or PDF</button>
     <p class="fine-print">Notetaker 0.3 · Works offline<br/>Search finds notebook titles, typed text, sticky notes and table cells. Handwriting recognition and cloud sync are future features.</p>
   </Modal>
 {/if}
+{#if calibrationOpen}<StylusCalibration onclose={() => { calibrationOpen = false; settingsOpen = true; }}/>{/if}

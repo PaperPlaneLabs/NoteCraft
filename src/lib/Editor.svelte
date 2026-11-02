@@ -6,6 +6,7 @@
   import PagePreview from './PagePreview.svelte';
   import NotebookPages from './NotebookPages.svelte';
   import TemplatePicker from './TemplatePicker.svelte';
+  import StylusCalibration from './StylusCalibration.svelte';
   import { PAPER_LABELS, uid, clone, copyPage, immutablePage, PageHistory, STICKERS, type Notebook, type Page, type Point, type Tool, type Shape, type PageObject, type Sticker } from './model';
   import { pageDimensions, blankPageFrom, applyTemplate, type PageTemplate } from './templates';
   import { exportPdf, exportPng, imageObject } from './files';
@@ -22,6 +23,7 @@
   let zoomMenu = $state(false), zoomInput = $state('100'), zoomError = $state('');
   let menu = $state(false), paperModal = $state(false), renameModal = $state(false), shortcutsModal = $state(false), settingsModal = $state(false);
   let insertMenu = $state(false), toolbarHeight = $state(108);
+  let calibrationOpen = $state(false);
   let searchOpen = $state(false), query = $state(''), clipboardOpen = $state(false), clippings = $state<Clipping[]>([]);
   let title = $state(''), insertPoint = $state<Point | null>(null), editId = $state(''), objectModal = $state<'text' | 'sticky' | 'sticker' | 'table' | null>(null);
   let textValue = $state(''), textSize = $state(28), handwriting = $state(false), stickyColor = $state('#ffeca1'), sticker = $state<Sticker>('star');
@@ -380,6 +382,7 @@
     <p class="fine-print">Raise only if the pen leaves unwanted marks. A higher value may miss very light strokes.</p>
     <label class="field-label">Stylus shortcut<select class="form-input" value={preferences.stylus.shortcut} onchange={event => preferences.stylus.shortcut = event.currentTarget.value === 'none' ? 'none' : 'eraser'}><option value="eraser">Switch between pen and eraser</option><option value="none">Off</option></select></label>
     <p class="fine-print">Uses the stylus button or double-tap signal when the tablet makes it available to this app.</p>
+    <button class="secondary-button full-width" onclick={() => { settingsModal = false; calibrationOpen = true; }}><Icon name="pen" size={18}/>Test & adjust stylus</button>
   </div>
   <div class="settings-section"><h3>Appearance</h3><div class="segmented-control">{#each ['light','dark','system'] as value}<button class:chosen={preferences.theme === value} onclick={() => preferences.theme = value as typeof preferences.theme}>{value}</button>{/each}</div><label class="checkbox-label"><input type="checkbox" bind:checked={preferences.dimPaper}/>Dim paper in dark mode</label><label class="field-label">Toolbar position<select class="form-input" bind:value={preferences.toolbarPosition}><option value="top">Top</option><option value="bottom">Bottom</option></select></label></div>
   <div class="settings-section"><h3>{currentTool.label} settings</h3>
@@ -392,5 +395,6 @@
     {#if ['hand','lasso','text','image','sticky','sticker','table','tape'].includes(tool)}<p class="fine-print">Select Pen, Brush, Highlighter, Eraser or Shapes to customize its settings. Each tool remembers its own colour and width.</p>{/if}
   </div><div class="settings-section"><h3>Quick colours</h3><div class="palette-edit">{#each preferences.palette as _, i}<input type="color" aria-label={'Quick colour ' + (i + 1)} bind:value={preferences.palette[i]}/>{/each}</div><p class="fine-print">Tap a colour to change that toolbar preset.</p></div><button class="primary-button full-width" onclick={() => settingsModal = false}>Done</button>
 </Modal>{/if}
+{#if calibrationOpen}<StylusCalibration onclose={() => { calibrationOpen = false; settingsModal = true; }}/>{/if}
 {#if clipboardOpen}<Modal title="Notebook clipboard" onclose={() => clipboardOpen = false}><p class="modal-description">Your last 10 selections, kept while this notebook is open.</p>{#if clippings.length}<div class="clipboard-list">{#each clippings as clipping, i}<button class="secondary-button full-width" onclick={() => pasteClipping(clipping)}><Icon name="paste" size={19}/>Paste selection {i + 1}<span>{clipping.strokes.length + clipping.texts.length + clipping.objects.length} objects</span></button>{/each}</div>{:else}<div class="empty-state"><Icon name="lasso" size={36}/><h2>Keep an idea close</h2><p>Select with Lasso, then tap Copy or Cut.</p></div>{/if}</Modal>{/if}
 {#if shortcutsModal}<Modal title="A few little tips" onclose={() => shortcutsModal = false}><div class="tips"><p><strong>Your toolbar.</strong> Swipe the tool row on narrower screens. Tap an active pen twice for its settings. Collapse the toolbar or dock it at the bottom.</p><p><strong>Write naturally.</strong> Pen and Brush respond to stylus pressure. Select a calligraphy tip for a broad diagonal nib.</p><p><strong>Move an idea.</strong> Circle strokes with Lasso, or tap an image, table or sticky note. Drag to move; use − / + to resize. Copy, cut and paste across pages.</p><p><strong>Study and present.</strong> Laser strokes fade without saving. Draw study tape over an answer, then tap it with Pan or in Reading mode to reveal it.</p><p><strong>Keyboard.</strong> P pen · B brush · H highlight · E erase · L lasso · S shapes · T text · R laser · V pan. Ctrl+Z undo · Ctrl+Shift+Z redo · Ctrl+C/X/V selection · Ctrl+F search · Ctrl+0 fit page.</p></div></Modal>{/if}

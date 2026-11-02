@@ -1,5 +1,5 @@
 import type { Tool } from './model';
-import { defaultStylus } from './stylus';
+import { defaultStylus, STYLUS_OFFSET_LIMIT } from './stylus';
 export type InkSettings = { color: string; size: number; opacity: number; smoothing: number; nib: 'round' | 'calligraphy' };
 const ink = (color: string, size: number, opacity = 1): InkSettings => ({ color, size, opacity, smoothing: .65, nib: 'round' });
 export const preferences = $state({
@@ -24,6 +24,9 @@ export function loadPreferences() {
       if (Number.isFinite(pen.pressureResponse) && pen.pressureResponse >= .5 && pen.pressureResponse <= 2) preferences.stylus.pressureResponse = pen.pressureResponse;
       if (Number.isFinite(pen.minimumPressure) && pen.minimumPressure >= 0 && pen.minimumPressure <= .1) preferences.stylus.minimumPressure = pen.minimumPressure;
       if (['eraser', 'none'].includes(pen.shortcut)) preferences.stylus.shortcut = pen.shortcut;
+      for (const axis of ['offsetX', 'offsetY'] as const) {
+        preferences.stylus[axis] = Number.isFinite(pen[axis]) && Math.abs(pen[axis]) <= STYLUS_OFFSET_LIMIT ? pen[axis] : 0;
+      }
     }
     if (['top', 'bottom'].includes(saved.toolbarPosition)) preferences.toolbarPosition = saved.toolbarPosition;
     const hex = (c: unknown) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);

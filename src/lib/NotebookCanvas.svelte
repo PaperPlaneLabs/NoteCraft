@@ -55,7 +55,10 @@
   $effect(() => { effectiveTool; untrack(() => { selected = []; onselect(0); laser = []; clearTimeout(laserTimer); schedule(); }); });
   function position(event: PointerEvent): Point {
     const rect = canvas.getBoundingClientRect();
-    return [(event.clientX - rect.left) * dimensions.width / rect.width, (event.clientY - rect.top) * dimensions.height / rect.height, event.pointerType === 'pen' ? penPressure(event.pressure, stylus) : .5];
+    const pen = event.pointerType === 'pen';
+    return [(event.clientX - rect.left + (pen ? stylus.offsetX : 0)) * dimensions.width / rect.width,
+      (event.clientY - rect.top + (pen ? stylus.offsetY : 0)) * dimensions.height / rect.height,
+      pen ? penPressure(event.pressure, stylus) : .5];
   }
   function bounds() { return selectionBounds(working || page, selected); }
   function paint() {

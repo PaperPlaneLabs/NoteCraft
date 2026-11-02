@@ -4,8 +4,12 @@ export type StylusSettings = {
   pressureResponse: number;
   minimumPressure: number;
   shortcut: 'eraser' | 'none';
+  // Screen-space CSS pixels, applied before converting input to page coordinates.
+  offsetX: number;
+  offsetY: number;
 };
-export const defaultStylus = (): StylusSettings => ({ stabilization: .15, pressureEnabled: true, pressureResponse: 1, minimumPressure: 0, shortcut: 'eraser' });
+export const STYLUS_OFFSET_LIMIT = 20;
+export const defaultStylus = (): StylusSettings => ({ stabilization: .15, pressureEnabled: true, pressureResponse: 1, minimumPressure: 0, shortcut: 'eraser', offsetX: 0, offsetY: 0 });
 export function penPressure(pressure: number, settings: StylusSettings) {
   return Math.max(.05, Math.pow(Math.max(0, Math.min(1, pressure)), 1 / settings.pressureResponse));
 }

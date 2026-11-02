@@ -100,6 +100,46 @@ it('bounds backing buffers at maximum zoom and handles page size changes', async
   });
 });
 
+it.each([.5, 1, 2])('keeps the stylus correction fixed on screen at zoom %s, including coalesced samples', async zoom => {
+  const page = createPage('blank'), onchange = vi.fn();
+  render(NotebookCanvas, { ...props(page, onchange), zoom, stylus: { ...defaultStylus(), offsetX: 1, offsetY: -2 } });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  canvas.getBoundingClientRect = () => ({ left: 30, top: 50, width: 820 * zoom, height: 1160 * zoom } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 1, buttons: 1, pressure: .4, clientX: 130, clientY: 150 });
+  const move = new PointerEvent('pointermove', { bubbles: true, pointerType: 'pen', pointerId: 1, buttons: 1, pressure: .8, clientX: 230, clientY: 250 });
+  Object.defineProperty(move, 'getCoalescedEvents', { value: () => [
+    new PointerEvent('pointermove', { pointerType: 'pen', buttons: 1, pressure: .6, clientX: 180, clientY: 200 }),
+    new PointerEvent('pointermove', { pointerType: 'pen', buttons: 1, pressure: .8, clientX: 230, clientY: 250 }),
+  ] });
+  await fireEvent(canvas, move);
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 1 });
+  expect(onchange.mock.calls[0][0].strokes[0].points).toEqual([
+    [101 / zoom, 98 / zoom, .4], [151 / zoom, 148 / zoom, .6], [201 / zoom, 198 / zoom, .8],
+  ]);
+});
+
+it.each(['mouse', 'touch'])('does not offset %s drawing when a stylus correction is saved', async pointerType => {
+  const page = createPage('blank'), onchange = vi.fn();
+  render(NotebookCanvas, { ...props(page, onchange), stylusOnly: false, stylus: { ...defaultStylus(), offsetX: 2, offsetY: -2 } });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType, pointerId: 1, button: 0, buttons: 1, clientX: 100, clientY: 100 });
+  await fireEvent.pointerUp(canvas, { pointerType, pointerId: 1 });
+  expect(onchange.mock.calls[0][0].strokes[0].points).toEqual([[100, 100, .5]]);
+});
+
+it('uses the corrected pen position for erasing and leaves the source page intact', async () => {
+  const page = createPage('blank'), onchange = vi.fn();
+  page.strokes = [{ id: 'dot', tool: 'pen', color: '#293444', size: 2, pressure: false, points: [[100, 100, .5]] }];
+  render(NotebookCanvas, { ...props(page, onchange), tool: 'eraser', ink: { ...props(page).ink, size: 2 }, stylus: { ...defaultStylus(), offsetX: 20, offsetY: -20 } });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 1, buttons: 1, pressure: .5, clientX: 80, clientY: 120 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 1 });
+  expect(onchange.mock.calls[0][0].strokes).toEqual([]);
+  expect(page.strokes).toHaveLength(1);
+});
+
 it('ignores hover and starts a light stroke only once it reaches the configured contact pressure', async () => {
   const onchange = vi.fn(), page = createPage('blank');
   render(NotebookCanvas, { ...props(page, onchange), stylus: { ...defaultStylus(), minimumPressure: .03 } });
