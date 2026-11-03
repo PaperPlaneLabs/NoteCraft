@@ -1,4 +1,5 @@
 import { uid, type Point, type Stroke, type TextItem, type PageObject } from './model';
+import { inkGeometryHit, eraseInkGeometry } from './ink-geometry';
 
 export function segmentDistance(p: Point, a: Point, b: Point): number {
   const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -6,6 +7,7 @@ export function segmentDistance(p: Point, a: Point, b: Point): number {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 export function strokeHit(stroke: Stroke, point: Point, radius: number): boolean {
+  if (stroke.inkGeometry) return inkGeometryHit(stroke.inkGeometry, point, radius);
   const pts = stroke.points;
   const r = radius + stroke.size / 2;
   if (stroke.tool === 'arrow' && pts.length > 1) {
@@ -57,6 +59,7 @@ export function textBounds(text: TextItem) {
 export function objectHit(o: PageObject, p: Point) { return p[0] >= o.x && p[0] <= o.x + o.width && p[1] >= o.y && p[1] <= o.y + o.height; }
 // Split freehand ink at the actual circle intersection, including sparse samples.
 export function eraseStroke(stroke: Stroke, p: Point, radius: number): Stroke[] {
+  if (stroke.inkGeometry) return eraseInkGeometry(stroke, p, radius);
   if (!strokeHit(stroke, p, radius)) return [stroke];
   if (!['pen', 'brush', 'highlighter'].includes(stroke.tool) || stroke.points.length === 1) return [];
   const r = radius + stroke.size / 2, parts: Point[][] = []; let current: Point[] = [];

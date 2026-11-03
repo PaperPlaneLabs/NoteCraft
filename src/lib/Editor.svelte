@@ -14,6 +14,7 @@
   import { clampZoom, fittedZoom, ZOOM_PRESETS, type ZoomMode } from './zoom';
   import type { Clipping } from './selection';
   import { loadNotebookPosition, saveNotebookPosition, type NotebookPosition, type PagePosition } from './notebook-position';
+  import { hasNativeInk, flushNativeInk } from './native-ink';
 
   let { notebook = $bindable(), onback, saveState, onmessage }:
     { notebook: Notebook; onback: () => void; saveState: string; onmessage: (message: string, error?: boolean) => void } = $props();
@@ -74,15 +75,17 @@
   });
   function history(id = page.id) { if (!histories.has(id)) histories.set(id, new PageHistory()); return histories.get(id)!; }
   function commit(next: Page) { const index = notebook.pages.findIndex(p => p.id === next.id); if (index < 0) return; next = immutablePage(next); history(next.id).record(notebook.pages[index], next); notebook.pages[index] = next; notebook.updated = Date.now(); historyRevision++; }
-  function undo() { const previous = history().undo(page); if (previous) { notebook.pages[pageIndex] = previous; notebook.updated = Date.now(); historyRevision++; } }
-  function redo() { const next = history().redo(page); if (next) { notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; } }
+  async function undo() { try { await flushNativeInk(); const previous = history().undo(page); if (previous) { notebook.pages[pageIndex] = previous; notebook.updated = Date.now(); historyRevision++; } } catch (error) { onmessage(String(error)); } }
+  async function redo() { try { await flushNativeInk(); const next = history().redo(page); if (next) { notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; } } catch (error) { onmessage(String(error)); } }
   async function changePage(index: number) { selectedCount = 0; await canvasView?.scrollToPage(index); }
-  function addPage() { notebook.pages.push(immutablePage(blankPageFrom(page))); notebook.updated = Date.now(); changePage(notebook.pages.length - 1); }
-  function duplicatePage() {
+  async function addPage() { await flushNativeInk(); notebook.pages.push(immutablePage(blankPageFrom(page))); notebook.updated = Date.now(); changePage(notebook.pages.length - 1); }
+  async function duplicatePage() {
+    await flushNativeInk();
     const copy = clone(page); copy.id = uid(); [...copy.strokes, ...copy.texts, ...(copy.objects || [])].forEach(o => o.id = uid());
     notebook.pages.splice(pageIndex + 1, 0, immutablePage(copy)); notebook.updated = Date.now(); changePage(pageIndex + 1); menu = false;
   }
-  function setTemplate(template: PageTemplate, all: boolean, fitContent: boolean, keepBackground: boolean) {
+  async function setTemplate(template: PageTemplate, all: boolean, fitContent: boolean, keepBackground: boolean) {
+    await flushNativeInk();
     const indices = all ? notebook.pages.map((_, index) => index) : [pageIndex];
     for (const index of indices) {
       const previous = notebook.pages[index];
@@ -94,16 +97,18 @@
     notebook.updated = Date.now(); historyRevision++; paperModal = false;
     onmessage(all ? `Template applied to all ${indices.length} pages. Undo is available on each page.` : 'Page template saved. New pages will use this template.');
   }
-  function chooseTool(value: Tool) {
+  async function chooseTool(value: Tool) {
+    await flushNativeInk();
     insertMenu = false;
     if (readOnly) readOnly = false;
     if (tool === value && ['pen', 'brush', 'highlighter', 'eraser', 'shape', 'laser'].includes(value)) { settingsModal = true; return; }
     tool = value;
     if (value === 'image') { insertPoint = null; imageInput.click(); }
   }
-  function stylusShortcut() {
+  async function stylusShortcut() {
     if (readOnly || preferences.stylus.shortcut === 'none' || document.querySelector('dialog[open]') || performance.now() - lastStylusShortcut < 250) return;
     lastStylusShortcut = performance.now();
+    await flushNativeInk();
     canvasView?.finishInteraction();
     if (tool === 'eraser') tool = previousPenTool;
     else { previousPenTool = ['pen', 'brush', 'highlighter'].includes(tool) ? tool : 'pen'; tool = 'eraser'; }
@@ -139,7 +144,7 @@
     clippings = [clipping, ...clippings].slice(0, 10);
     if (cut) canvasView.deleteSelection(); onmessage(cut ? 'Selection cut. Paste it on any page in this notebook.' : 'Selection copied to the notebook clipboard.');
   }
-  function pasteClipping(c = clippings[0]) { if (c) { readOnly = false; tool = 'lasso'; void tick().then(() => canvasView?.paste(c)); clipboardOpen = false; } }
+  async function pasteClipping(c = clippings[0]) { if (c) { await flushNativeInk(); readOnly = false; tool = 'lasso'; void tick().then(() => canvasView?.paste(c)); clipboardOpen = false; } }
   function addObject(o: PageObject) { const next = copyPage(page); (next.objects ??= []).push(o); commit(next); tool = 'lasso'; void tick().then(() => canvasView?.select([o.id])); }
   function beginInsert(point: Point) {
     insertPoint = point; editId = ''; textValue = ''; handwriting = false;
@@ -180,7 +185,7 @@
   }
   async function exportDocument(kind: 'pdf' | 'png') {
     menu = false; exporting = true;
-    try { const done = kind === 'pdf' ? await exportPdf(clone(notebook), onmessage) : await exportPng(clone(page), `${notebook.title} - page ${pageIndex + 1}`); if (done) onmessage(kind === 'pdf' ? 'Your PDF is ready.' : 'Your page is ready.'); }
+    try { await flushNativeInk(); const done = kind === 'pdf' ? await exportPdf(clone(notebook), onmessage) : await exportPng(clone(page), `${notebook.title} - page ${pageIndex + 1}`); if (done) onmessage(kind === 'pdf' ? 'Your PDF is ready.' : 'Your page is ready.'); }
     catch (e) { onmessage(e instanceof Error ? e.message : String(e), true); } finally { exporting = false; }
   }
   async function importImage(file: File) {
@@ -224,7 +229,7 @@
     if (spot) lastPosition = { ...spot, zoomMode, zoom };
     if (lastPosition) saveNotebookPosition(notebook.id, lastPosition);
   }
-  function back() { flushPosition(); onback(); }
+  async function back() { try { await flushNativeInk(); flushPosition(); onback(); } catch (error) { onmessage(String(error)); } }
   $effect(() => { zoom; zoomMode; if (positionReady) void tick().then(() => untrack(recordPosition)); });
   onMount(() => {
     let mounted = true;
@@ -372,6 +377,10 @@
 </form></Modal>{/if}
 {#if settingsModal}<Modal title="Tools & appearance" onclose={() => settingsModal = false}>
   <div class="settings-section"><h3>Stylus</h3>
+    {#if hasNativeInk()}
+      <label class="checkbox-label"><input type="checkbox" bind:checked={preferences.nativeInk}/>Native ink (experimental)</label>
+      <p class="fine-print">A faster Android writing path for the round Pen at full opacity. It uses its own smoothing and keeps finished strokes editable. Other tips, translucent ink, and dimmed paper use standard ink.</p>
+    {/if}
     <label class="checkbox-label"><input type="checkbox" bind:checked={preferences.stylusOnly}/>Stylus writes; fingers pan</label>
     <label class="range-field">Stabilization<strong>{Math.round(preferences.stylus.stabilization * 100)}%</strong><input type="range" aria-label="Stylus stabilization" min="0" max="1" step=".05" bind:value={preferences.stylus.stabilization}/></label>
     <p class="fine-print">Lower follows the pen more closely. Higher steadies small hand movements.</p>

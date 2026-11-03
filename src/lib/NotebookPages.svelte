@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import NotebookCanvas from './NotebookCanvas.svelte';
   import { pageDimensions } from './templates';
   import type { Page, Point, Shape, Tool } from './model';
@@ -22,20 +22,36 @@
   const sections = $state<Record<string, HTMLElement | undefined>>({});
   const sheets = $state<Record<string, HTMLDivElement | undefined>>({});
   const pointers = new Map<number, string>();
+  const nativePages = new Map<string, number>();
   let visibleIds = $state<string[]>([]), pinnedIds = $state<string[]>([]);
   let frame = 0, selectOnFrame = false;
   const widest = $derived(Math.max(...pages.map(p => pageDimensions(p).width)) * zoom);
   const active = () => canvases[pages[pageIndex]?.id];
+  onMount(() => {
+    const nativeActivity = (event: Event) => {
+      const section = (event.target as HTMLElement).closest('[data-page-id]') as HTMLElement | null;
+      const index = pages.findIndex(p => p.id === section?.dataset.pageId);
+      if (index >= 0) {
+        const id = pages[index].id, delta = (event as CustomEvent<{ active: boolean }>).detail.active ? 1 : -1;
+        if (delta > 0) activate(index);
+        const count = (nativePages.get(id) || 0) + delta;
+        if (count > 0) nativePages.set(id, count); else nativePages.delete(id);
+        pinnedIds = [...new Set([...pointers.values(), ...nativePages.keys()])];
+      }
+    };
+    document.addEventListener('notetaker-native-ink-activity', nativeActivity);
+    return () => document.removeEventListener('notetaker-native-ink-activity', nativeActivity);
+  });
 
   function activate(index: number) {
     if (index === pageIndex) return;
     active()?.select([]); pageIndex = index; active()?.select([]); onselect(0);
   }
   function pointerDown(event: PointerEvent, index: number) {
-    activate(index); pointers.set(event.pointerId, pages[index].id); pinnedIds = [...new Set(pointers.values())];
+    activate(index); pointers.set(event.pointerId, pages[index].id); pinnedIds = [...new Set([...pointers.values(), ...nativePages.keys()])];
   }
   function pointerEnd(event: PointerEvent) {
-    pointers.delete(event.pointerId); pinnedIds = [...new Set(pointers.values())]; schedule(false);
+    pointers.delete(event.pointerId); pinnedIds = [...new Set([...pointers.values(), ...nativePages.keys()])]; schedule(false);
   }
   function updateVisible(selectCurrent = true) {
     if (!viewport || viewport.clientHeight <= 0) return;

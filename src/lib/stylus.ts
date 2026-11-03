@@ -18,7 +18,7 @@ export function penContact(event: Pick<PointerEvent, 'pressure' | 'buttons'>, se
 }
 
 export type PaintArea = { x: number; y: number; right: number; bottom: number };
-export function pointArea(points: readonly number[][], padding: number): PaintArea | null {
+export function pointArea(points: readonly (readonly number[])[], padding: number): PaintArea | null {
   if (!points.length) return null;
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
   for (const p of points) { x = Math.min(x, p[0]); y = Math.min(y, p[1]); right = Math.max(right, p[0]); bottom = Math.max(bottom, p[1]); }

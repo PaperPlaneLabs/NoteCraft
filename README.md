@@ -68,9 +68,21 @@ The toolbar now uses floating capsules inspired by the supplied Notewise referen
 - Light, dark and system themes, with optional paper dimming. Preferences persist on the device. Paper dimming affects viewing only; the saved/exported colours stay intact.
 - Zoom menu with **Fit page to screen**, **Fit width**, 50%, **80%**, 100%, 125%, 150%, 200%, a slider, and custom values from 20–400%. 100% uses the selected page format's logical size (820 px wide for portrait A4). Fit modes recalculate on tablet rotation, page size and sidebar changes; manual zoom stays fixed.
 
-Old notebook backups remain compatible. New objects are editable in backups and included in PNG/PDF exports. The current version still lacks OCR, searchable imported PDF text, native low-latency ink/palm rejection, audio recording, cloud sync, advanced object rotation/cropping, and full Notewise parity.
+Old notebook backups remain compatible. New objects are editable in backups and included in PNG/PDF exports. The current version still lacks OCR, searchable imported PDF text, comprehensive native palm rejection, audio recording, cloud sync, advanced object rotation/cropping, and full Notewise parity.
 
-PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. The physical tablet ink experience still needs hardware testing.
+PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. Jetpack Ink handwriting received successful hands-on feedback on the OnePlus Pad 3; other devices still need validation.
+
+## Android native ink: Jetpack Ink
+
+**Jetpack Ink is the preferred engine for future Android handwriting work.** On 3 November 2026, after testing the installed build on the OnePlus Pad 3, the user reported that it “works very well” and chose to continue with Jetpack Ink. See the [architecture decision and implementation notes](docs/jetpack-ink.md).
+
+The current Android toggle is **Tools & appearance → Stylus → Native ink (experimental)**. Jetpack Ink 1.0.0 handles live stylus movement in an Android overlay, requests unbuffered pen input, and uses Android motion prediction. Only finished real input points and the finished vector outline cross into the notebook. The native preview remains visible until WebView confirms the replacement canvas frame is ready.
+
+Native ink currently applies to the **round Pen at 100% opacity**. Brush, highlighter, calligraphy, translucent ink, dimmed paper, mouse/finger drawing, and other tools use the existing canvas path. The native pen has its own smoothing and brush shape; the standard Smoothing/Stabilization controls continue to govern standard ink. Pressure response, contact threshold, color, width, and screen-space stylus offsets apply to native input. Switching tools, undo/redo, exports, and leaving the notebook wait for native strokes to finish.
+
+New native strokes retain their actual Ink vector geometry for display, reload, Windows/browser rendering, PNG/PDF export, selection, resizing, copy/paste, and both eraser modes. Existing strokes are unchanged. Partial erasing clips the saved geometry, including holes and disconnected pieces. Editable backups retain the additional geometry; older app builds may display those strokes differently using their source points. Prediction points are never saved.
+
+The feature is enabled on the tested tablet. Fresh installations remain opt-in, and an explicitly saved preference is respected. Simulated stylus checks exercise input, cancellation, offsets, repeated strokes, and native-to-canvas handoff in a private debug-only scratch activity. The integration passed 87 frontend tests and 6 tablet checks. Hands-on feedback confirms the writing experience; physical pen-to-screen latency has not been measured, so 10–20 ms remains an unverified target.
 
 ## Floating tablet toolbar (0.3.5)
 

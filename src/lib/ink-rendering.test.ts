@@ -8,6 +8,7 @@ import NotebookCanvas from './NotebookCanvas.svelte';
 import { createPage, type Page } from './model';
 import { defaultStylus } from './stylus';
 import { renderPage } from './render';
+import { preferences } from './preferences.svelte';
 
 const surfaces = new WeakMap<HTMLCanvasElement, Canvas>();
 const frames = new Map<number, FrameRequestCallback>();
@@ -112,6 +113,36 @@ it('copies a small ink region during writing instead of the full display buffer'
   await fireEvent.pointerMove(canvas, { pointerId: 2, pointerType: 'pen', buttons: 1, pressure: .5, clientX: 215, clientY: 210 }); paintFrame();
   expect(copiedPixels).toBeGreaterThan(0);
   expect(copiedPixels).toBeLessThan(canvas.width * canvas.height / 10);
+});
+
+it('hands native vectors to the page exactly once and renders the same pixels after reload', async () => {
+  const configure = vi.fn(), acknowledge = vi.fn();
+  window.NotetakerInk = { configure, acknowledge, finish: vi.fn() };
+  preferences.nativeInk = true;
+  try {
+    const page = createPage('blank'), onchange = vi.fn();
+    const view = render(NotebookCanvas, props(page, onchange));
+    const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, right: 820, bottom: 1160, width: 820, height: 1160 } as DOMRect);
+    await waitFor(() => { paintFrame(); expect(configure).toHaveBeenCalled(); });
+    const surface = configure.mock.calls.map(([json]) => JSON.parse(json).surfaces[0]).find(Boolean);
+    expect(surface).toBeDefined();
+    const stroke = { id: 'native-token', tool: 'pen', color: '#2586ed', size: 5, pressure: true, opacity: 1,
+      points: [[100, 100, .5], [200, 100, .5]] };
+    window.dispatchEvent(new CustomEvent('notetaker-native-ink-finished', { detail: {
+      surfaceId: surface.id, pageId: page.id, token: stroke.id, stroke,
+      outlines: [[[100, 95], [200, 95], [200, 105], [100, 105]]],
+    } }));
+    await waitFor(() => expect(onchange).toHaveBeenCalledTimes(1));
+    const saved = onchange.mock.calls[0][0] as Page;
+    expect(saved.strokes[0].inkGeometry).toBeDefined();
+    await view.rerender({ page: saved });
+    await waitFor(() => expect(acknowledge).toHaveBeenCalledWith(stroke.id));
+    paintFrame(); const before = pixels(canvas);
+    cleanup(); render(NotebookCanvas, props(saved));
+    const reloaded = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+    await waitFor(() => { paintFrame(); expect(pixels(reloaded)).toBe(before); });
+  } finally { cleanup(); preferences.nativeInk = false; delete window.NotetakerInk; }
 });
 
 it('keeps study tape above new ink when a stroke is saved and the page is reloaded', async () => {

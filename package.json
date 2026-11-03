@@ -24,7 +24,8 @@
     "@tauri-apps/plugin-fs": "^2",
     "jspdf": "^4",
     "pdfjs-dist": "^6.4.299",
-    "perfect-freehand": "^1.2.2"
+    "perfect-freehand": "^1.2.2",
+    "polygon-clipping": "^0.15.7"
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.0.11",

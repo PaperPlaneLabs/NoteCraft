@@ -3,6 +3,7 @@ package app.notetaker.tablet
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.webkit.WebView
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,6 +14,7 @@ import android.util.Log
 
 class MainActivity : TauriActivity() {
   private var stylusWebView: WebView? = null
+  private var inkController: InkController? = null
   private var penReceiverRegistered = false
   private val penReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -24,6 +26,7 @@ class MainActivity : TauriActivity() {
   }
 
   private fun stylusShortcut() {
+    inkController?.finishActive()
     stylusWebView?.evaluateJavascript("window.dispatchEvent(new Event('notetaker-stylus-shortcut'))", null)
   }
 
@@ -40,6 +43,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onPause() {
+    inkController?.pause()
     if (penReceiverRegistered) { unregisterReceiver(penReceiver); penReceiverRegistered = false }
     super.onPause()
   }
@@ -47,6 +51,12 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     stylusWebView = webView
+    inkController = InkController(this, webView)
+  }
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (inkController?.dispatch(event) == true) return true
+    return super.dispatchTouchEvent(event)
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {

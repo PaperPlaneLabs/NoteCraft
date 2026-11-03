@@ -5,6 +5,7 @@ export type PageFormat = 'a4' | 'a5' | 'letter' | 'legal' | 'square';
 export type Tool = 'pen' | 'brush' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand' | 'laser' | 'image' | 'sticky' | 'sticker' | 'table' | 'tape';
 export type Shape = 'line' | 'rectangle' | 'ellipse' | 'triangle' | 'arrow';
 export type Point = [number, number, number];
+export type InkGeometry = [number, number][][][]; // multipolygon: polygons -> rings -> vertices
 export interface Stroke {
   id: string;
   tool: 'pen' | 'brush' | 'highlighter' | Shape;
@@ -18,6 +19,8 @@ export interface Stroke {
   constantWidth?: boolean;
   nib?: 'round' | 'calligraphy';
   filled?: boolean;
+  // Final Jetpack Ink geometry, in page coordinates. Shared by screen/export/editing.
+  inkGeometry?: InkGeometry;
 }
 export interface TextItem {
   id: string;
@@ -83,6 +86,13 @@ export function immutablePage(page: Page): Page {
   if (Object.isFrozen(page)) return page;
   for (const stroke of page.strokes) if (!Object.isFrozen(stroke)) {
     for (const point of stroke.points) Object.freeze(point);
+    if (stroke.inkGeometry) {
+      for (const polygon of stroke.inkGeometry) {
+        for (const ring of polygon) { ring.forEach(Object.freeze); Object.freeze(ring); }
+        Object.freeze(polygon);
+      }
+      Object.freeze(stroke.inkGeometry);
+    }
     Object.freeze(stroke.points); Object.freeze(stroke);
   }
   for (const text of page.texts) Object.freeze(text);
@@ -132,6 +142,12 @@ export function validateLibrary(value: unknown): Library {
         (p.backgroundFit !== undefined && !['contain', 'cover'].includes(p.backgroundFit))) fail();
       id(p.id);
       for (const s of p.strokes) {
+        if (obj(s) && s.inkGeometry !== undefined) {
+          const geometry = s.inkGeometry;
+          if (!['pen', 'brush', 'highlighter'].includes(s.tool) || !Array.isArray(geometry) || !geometry.length ||
+            !geometry.every(polygon => Array.isArray(polygon) && polygon.length && polygon.every((ring: unknown) => Array.isArray(ring) && ring.length >= 4 &&
+              ring.every(pt => Array.isArray(pt) && pt.length === 2 && pt.every(finite)) && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]))) fail();
+        }
         if (obj(s) && ((s.streamline !== undefined && (!finite(s.streamline) || s.streamline < 0 || s.streamline > 1)) || (s.constantWidth !== undefined && typeof s.constantWidth !== 'boolean'))) fail();
         if (!obj(s) || !['pen', 'brush', 'highlighter', 'line', 'rectangle', 'ellipse', 'triangle', 'arrow'].includes(s.tool) || !color(s.color) || !finite(s.size) || s.size <= 0 || s.size > 100 || typeof s.pressure !== 'boolean' || !Array.isArray(s.points) || !s.points.length || !s.points.every(pt => Array.isArray(pt) && pt.length === 3 && pt.every(finite)) || (s.opacity !== undefined && (!finite(s.opacity) || s.opacity < 0 || s.opacity > 1)) || (s.smoothing !== undefined && (!finite(s.smoothing) || s.smoothing < 0 || s.smoothing > 1)) || (s.nib !== undefined && !['round', 'calligraphy'].includes(s.nib)) || (s.filled !== undefined && typeof s.filled !== 'boolean')) fail();
         id(s.id);

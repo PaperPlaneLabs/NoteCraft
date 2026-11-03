@@ -6,6 +6,7 @@ export const preferences = $state({
   theme: 'system' as 'system' | 'light' | 'dark', systemDark: false, dimPaper: false, stylusOnly: false,
   toolbarPosition: 'top' as 'top' | 'bottom',
   stylus: defaultStylus(),
+  nativeInk: false,
   inks: { pen: ink('#293444', 4), brush: ink('#2586ed', 10), highlighter: ink('#ffca45', 24, .3), eraser: ink('#293444', 18), shape: ink('#2586ed', 3), laser: ink('#fa535d', 5), text: ink('#293444', 4) } as Record<string, InkSettings>,
   palette: ['#293444', '#fa535d', '#00bfda', '#ff9148', '#9959f5', '#ffffff'],
 });
@@ -17,6 +18,7 @@ export function loadPreferences() {
     if (['system', 'light', 'dark'].includes(saved.theme)) preferences.theme = saved.theme;
     if (typeof saved.dimPaper === 'boolean') preferences.dimPaper = saved.dimPaper;
     if (typeof saved.stylusOnly === 'boolean') preferences.stylusOnly = saved.stylusOnly;
+    if (typeof saved.nativeInk === 'boolean') preferences.nativeInk = saved.nativeInk;
     const pen = saved.stylus;
     if (pen && typeof pen === 'object') {
       if (Number.isFinite(pen.stabilization) && pen.stabilization >= 0 && pen.stabilization <= 1) preferences.stylus.stabilization = pen.stabilization;

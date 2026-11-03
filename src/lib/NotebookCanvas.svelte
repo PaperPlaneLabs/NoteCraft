@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { copyPage, uid, type Page, type Point, type Stroke, type Shape, type Tool } from './model';
   import { pageDimensions } from './templates';
   import { renderPage, drawStroke } from './render';
   import { insidePolygon, strokeHit, textHit, objectHit, eraseStroke, textBounds } from './geometry';
   import { selectionBounds, transformSelection, copySelection, pasteSelection, type Clipping } from './selection';
-  import type { InkSettings } from './preferences.svelte';
+  import { preferences, type InkSettings } from './preferences.svelte';
+  import { attachNativeInk, refreshNativeInk } from './native-ink';
+  import { strokeGeometryPoints } from './ink-geometry';
   import { canvasRenderScale } from './canvas-resolution';
   import { defaultStylus, penContact, penPressure, pointArea, unionArea, type StylusSettings, type PaintArea } from './stylus';
 
@@ -34,8 +36,34 @@
     updateDeviceRatio(); ratio = renderScale; base = document.createElement('canvas');
     canvas.width = dimensions.width * ratio; canvas.height = dimensions.height * ratio;
     window.addEventListener('resize', updateDeviceRatio);
-    return () => { window.removeEventListener('resize', updateDeviceRatio); cancelAnimationFrame(raf); clearTimeout(laserTimer); };
+    const detachInk = attachNativeInk(canvas, nativeSettings, acceptNativeStroke, active => {
+      lastPen = performance.now();
+      canvas.dispatchEvent(new CustomEvent('notetaker-native-ink-activity', { bubbles: true, detail: { active } }));
+    });
+    return () => { detachInk(); window.removeEventListener('resize', updateDeviceRatio); cancelAnimationFrame(raf); clearTimeout(laserTimer); };
   });
+  function nativeSettings() {
+    return { enabled: preferences.nativeInk && !readOnly, pageId: page.id, width: dimensions.width, height: dimensions.height,
+      tool: effectiveTool, ink: { ...ink }, stylus: { ...stylus } };
+  }
+  $effect(() => { nativeSettings(); refreshNativeInk(); });
+  async function acceptNativeStroke(stroke: Stroke) {
+    const next = copyPage(page); next.strokes.push(stroke);
+    const append = renderedPage === page && page.texts.length === 0 && !page.objects?.some(object => object.kind === 'tape');
+    if (append) {
+      const ctx = base.getContext('2d')!; ctx.save(); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); drawStroke(ctx, stroke); ctx.restore();
+      appendHint = { source: page, count: page.strokes.length, id: stroke.id };
+      previousArea = unionArea(previousArea, pointArea(strokeGeometryPoints(stroke), 2));
+    }
+    onchange(next);
+    await tick();
+    if (append && renderedPage === next) { paint(); return; }
+    const buffer = document.createElement('canvas'); await renderPage(buffer, next, ratio);
+    // The native layer remains visible until these exact outlines have been painted.
+    if (canvas?.isConnected && page.id === next.id) {
+      base = buffer; renderedPage = next; fullPaint = true; paint();
+    }
+  }
   $effect(() => {
     const source = page, scale = renderScale; let stale = false;
     const allIds = [...source.strokes, ...source.texts, ...(source.objects || [])].map(o => o.id);
@@ -217,7 +245,7 @@
       if (Math.abs(b[0] - a[0]) > 8 && Math.abs(b[1] - a[1]) > 8) { (next.objects ??= []).push({ id: uid(), kind: 'tape', x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]), color: ink.color, revealed: false }); onchange(next); }
     } else if (!cancelled && lasso.length > 2) {
       const included = (x: number, y: number) => insidePolygon([x, y, .5], lasso);
-      selected = [...page.strokes.filter(s => s.points.some(p => insidePolygon(p, lasso))).map(s => s.id), ...page.texts.filter(t => { const b = textBounds(t); return included((b.x + b.right) / 2, (b.y + b.bottom) / 2); }).map(t => t.id), ...(page.objects || []).filter(o => included(o.x + o.width / 2, o.y + o.height / 2)).map(o => o.id)];
+      selected = [...page.strokes.filter(s => strokeGeometryPoints(s).some(p => insidePolygon([p[0], p[1], .5], lasso))).map(s => s.id), ...page.texts.filter(t => { const b = textBounds(t); return included((b.x + b.right) / 2, (b.y + b.bottom) / 2); }).map(t => t.id), ...(page.objects || []).filter(o => included(o.x + o.width / 2, o.y + o.height / 2)).map(o => o.id)];
       onselect(selected.length);
     }
     live = null; lasso = []; working = null; moveStart = null;
@@ -228,7 +256,7 @@
     const next = copyPage(page); next.strokes = next.strokes.filter(s => !selected.includes(s.id)); next.texts = next.texts.filter(t => !selected.includes(t.id)); next.objects = next.objects?.filter(o => !selected.includes(o.id));
     selected = []; onselect(0); onchange(next);
   }
-  export function finishInteraction() { if (activePointer !== null) finish({ pointerId: activePointer, type: 'pointerup' } as PointerEvent); }
+  export function finishInteraction() { window.NotetakerInk?.finish(); if (activePointer !== null) finish({ pointerId: activePointer, type: 'pointerup' } as PointerEvent); }
   export function copy(): Clipping { return copySelection(page, selected); }
   export function paste(clipping: Clipping) { const result = pasteSelection(page, clipping); selected = result.ids; onselect(selected.length); onchange(result.page); }
   export function resizeSelection(factor: number) { const b = bounds(); if (b) { onchange(transformSelection(page, selected, 0, 0, factor, [b.x, b.y, .5])); schedule(); } }

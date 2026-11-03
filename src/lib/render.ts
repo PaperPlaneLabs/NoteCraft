@@ -29,6 +29,13 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, comple
   ctx.save(); ctx.fillStyle = stroke.color; ctx.strokeStyle = stroke.color;
   ctx.globalAlpha = stroke.opacity ?? (stroke.tool === 'highlighter' ? .3 : 1);
   ctx.lineWidth = stroke.size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (stroke.inkGeometry) {
+    ctx.beginPath();
+    for (const polygon of stroke.inkGeometry) for (const ring of polygon) {
+      ring.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
+    }
+    ctx.fill('evenodd'); ctx.restore(); return;
+  }
   if (['line', 'rectangle', 'ellipse', 'triangle', 'arrow'].includes(stroke.tool)) {
     const a = stroke.points[0], b = stroke.points[stroke.points.length - 1];
     ctx.beginPath();
