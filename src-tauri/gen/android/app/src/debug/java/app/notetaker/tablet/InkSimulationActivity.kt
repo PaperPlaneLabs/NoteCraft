@@ -25,7 +25,7 @@ class InkSimulationActivity : Activity() {
             <h1>Native ink simulation · scratch surface</h1><canvas></canvas>
             <script>
             const canvas=document.querySelector('canvas');
-            window.saved=[];window.ready=false;
+            window.saved=[];window.deferred=[];window.ready=false;
             window.configureTest=(offsetX=0,offsetY=0,width=820)=>{
               const r=canvas.getBoundingClientRect();if(!r.width)return requestAnimationFrame(()=>configureTest(offsetX,offsetY,width));canvas.width=r.width*devicePixelRatio;canvas.height=r.height*devicePixelRatio;
               window.testConfig={surfaces:[{id:'simulation',pageId:'scratch',enabled:true,width,height:500*width/r.width,tool:'pen',
@@ -34,13 +34,16 @@ class InkSimulationActivity : Activity() {
                 excluded:[{left:0,top:0,right:innerWidth,bottom:70}],density:devicePixelRatio};
               NotetakerInk.configure(JSON.stringify(testConfig));window.ready=true;
             };
-            window.addEventListener('notetaker-native-ink-finished',e=>{
-              saved.push(e.detail);
+            window.commitTestStroke=detail=>{
+              saved.push(detail);
               const c=canvas.getContext('2d'),s=testConfig.surfaces[0],r=canvas.getBoundingClientRect();
               c.setTransform(r.width*devicePixelRatio/s.width,0,0,r.height*devicePixelRatio/s.height,0,0);
-              c.fillStyle=e.detail.stroke.color;c.beginPath();
-              for(const ring of e.detail.outlines){ring.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath()}c.fill();
-              NotetakerInk.acknowledge(e.detail.token);
+              c.fillStyle=detail.stroke.color;c.beginPath();
+              for(const ring of detail.outlines){ring.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath()}c.fill();
+              NotetakerInk.acknowledge(detail.token);
+            };
+            window.addEventListener('notetaker-native-ink-finished',e=>{
+              if(window.deferCanvas)deferred.push(e.detail);else commitTestStroke(e.detail);
             });
             window.addEventListener('load',()=>configureTest());
             </script>

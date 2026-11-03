@@ -115,7 +115,7 @@ it('copies a small ink region during writing instead of the full display buffer'
   expect(copiedPixels).toBeLessThan(canvas.width * canvas.height / 10);
 });
 
-it('hands native vectors to the page exactly once and renders the same pixels after reload', async () => {
+it.each(['line', 'dot', 'legacy dot'])('hands a native %s to the page exactly once and keeps its pixels after reload', async (kind) => {
   const configure = vi.fn(), acknowledge = vi.fn();
   window.NotetakerInk = { configure, acknowledge, finish: vi.fn() };
   preferences.nativeInk = true;
@@ -127,11 +127,15 @@ it('hands native vectors to the page exactly once and renders the same pixels af
     await waitFor(() => { paintFrame(); expect(configure).toHaveBeenCalled(); });
     const surface = configure.mock.calls.map(([json]) => JSON.parse(json).surfaces[0]).find(Boolean);
     expect(surface).toBeDefined();
-    const stroke = { id: 'native-token', tool: 'pen', color: '#2586ed', size: 5, pressure: true, opacity: 1,
-      points: [[100, 100, .5], [200, 100, .5]] };
+    const blank = pixels(canvas);
+    const stroke = { id: 'native-token', tool: 'pen', color: '#2586ed', size: kind === 'line' ? 5 : 1, pressure: true, opacity: 1,
+      points: kind !== 'line' ? [[100, 100, .05]] : [[100, 100, .5], [200, 100, .5]] };
+    const outlines = kind !== 'line'
+      ? [Array.from({ length: 32 }, (_, i) => [100 + (kind === 'dot' ? 1 : .275) * Math.cos(i * Math.PI / 16), 100 + (kind === 'dot' ? 1 : .375) * Math.sin(i * Math.PI / 16)])]
+      : [[[100, 95], [200, 95], [200, 105], [100, 105]]];
     window.dispatchEvent(new CustomEvent('notetaker-native-ink-finished', { detail: {
       surfaceId: surface.id, pageId: page.id, token: stroke.id, stroke,
-      outlines: [[[100, 95], [200, 95], [200, 105], [100, 105]]],
+      outlines,
     } }));
     await waitFor(() => expect(onchange).toHaveBeenCalledTimes(1));
     const saved = onchange.mock.calls[0][0] as Page;
@@ -139,6 +143,7 @@ it('hands native vectors to the page exactly once and renders the same pixels af
     await view.rerender({ page: saved });
     await waitFor(() => expect(acknowledge).toHaveBeenCalledWith(stroke.id));
     paintFrame(); const before = pixels(canvas);
+    expect(before).not.toBe(blank);
     cleanup(); render(NotebookCanvas, props(saved));
     const reloaded = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
     await waitFor(() => { paintFrame(); expect(pixels(reloaded)).toBe(before); });

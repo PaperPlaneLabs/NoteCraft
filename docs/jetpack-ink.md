@@ -61,4 +61,28 @@ Tests and fixtures:
 
 Run the checks relevant to a change and use the scratch surface or the simulation notebook for generated input. Hands-on feedback validates the writing experience on the tested tablet; palm contact, hardware shortcuts with native ink, other devices, and quantitative latency need their own checks when affected by future work.
 
+### Dots with a resting palm, 3 November 2026
+
+The user reported that dots above letters such as `i` were often missing. A tablet simulation reproduced a routing bug: the native handler accepted only `ACTION_DOWN` with a single pointer. When a palm remained on screen, a new pen contact arrived as `ACTION_POINTER_DOWN` and bypassed native authoring.
+
+Accept both contact actions, identify the stylus using the action index and stable pointer ID, and use that pointer's position and pressure for hit testing. Convert its contact/lift to a single-pointer down/up event before passing it to Jetpack Ink. A palm lift must not finish or cancel the pen stroke. This changes contact routing without adding a timer or changing the brush, smoothing, or native rendering path.
+
+The missing-dot regression failed before the fix and passed afterward. All 9 scratch instrumentation checks passed on the OnePlus Pad 3, including repeated zero-pressure stationary dots with a resting palm, pointer reordering, cancelled palm/pen lifts, and the existing handoff checks. All 6 targeted shared rendering tests passed, including a tiny single-point dot retaining its pixels after handoff and reload; the Svelte/TypeScript check also passed. Physical confirmation of the reported dot problem remains a separate check.
+
+### Legible stationary dots
+
+The user's follow-up clarified that stationary taps were captured but extremely small. At pen width 1, the stock pen's completed tap outline measured about 0.55 by 0.75 page units. The native completion handler now gives stationary contacts a round outline with a minimum diameter of 2 page units or the configured nib width, whichever is larger. It also encloses the original outline, so a larger pressure-generated footprint is preserved.
+
+A contact counts as stationary only if every real input stays within 0.5 page units of its initial point. This tolerates tiny sensor jitter without rounding ordinary moving strokes. Android sends the adjusted final outline through the existing canvas acknowledgement path. Real source points stay intact, prediction points are excluded, and saved vectors determine editing/export/reload appearance. No timer or artificial pen movement is added.
+
+All 10 scratch instrumentation checks passed on the OnePlus Pad 3 after this adjustment. The stationary-dot and jitter checks go through the scratch activity's dispatch path and verify minimum dimensions, thicker nibs, unchanged real-point counts, and the thin profile of moving strokes. All 7 targeted rendering tests passed, including both new round dots and previously saved tiny dots retaining their pixels after reload. The user confirmed that the size fix works, then reported an approximately 200 ms delay before the dot enlarged.
+
+### Show the enlarged dot before handoff
+
+The first size fix computed the enlarged outline only in the completed-stroke callback. Its visible size update therefore depended on asynchronous Ink completion and canvas painting. There is no intentional 200 ms timer; the pinned Ink source defaults its handoff debounce to zero. The user's approximate delay is hands-on feedback, not a measured timing breakdown.
+
+The current handler tracks stationary contact from real native events, including historical samples. On pen lift, it stages the full-size dot in a native preview view in that same UI dispatch, without waiting for the completed-stroke callback or JavaScript. The preview uses the same page transform, clipping, toolbar mask, color, and minimum diameter as the final outline. It remains until `WebView.postVisualStateCallback` acknowledges the saved canvas frame, then is removed alongside the original Jetpack stroke. Cancellation and layer teardown remove its preview too. The moving-stroke brush stays unchanged.
+
+All 11 scratch instrumentation checks passed with this change. A regression test deliberately blocks canvas painting, verifies the preview is already staged during pen-up dispatch, checks screenshot pixels for the full-size native dot with scaling/alignment offsets, and confirms removal only after acknowledgement. The screenshot was also visually inspected. This verifies independence from handoff; physical latency and hands-on responsiveness still require their own observations.
+
 Keep the shared fallback for unsupported modes and an explicit opt-out. Prefer extending Jetpack Ink support over replacing the native live path with per-sample WebView rendering. When upgrading Ink or changing brushes, verify completed geometry, handoff, editing, exports, and physical writing feel again.
