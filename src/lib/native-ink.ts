@@ -2,12 +2,13 @@ import type { Stroke } from './model';
 import type { InkSettings } from './preferences.svelte';
 import type { StylusSettings } from './stylus';
 import { normalizeInkOutlines } from './ink-geometry';
+import { snapHeldStroke } from './shape-snap';
 
 type Bridge = { configure: (json: string) => void; acknowledge: (token: string) => void; finish: () => void };
 declare global { interface Window { NotetakerInk?: Bridge } }
 type Settings = { enabled: boolean; pageId: string; width: number; height: number; tool: string; ink: InkSettings; stylus: StylusSettings };
 type Surface = { canvas: HTMLCanvasElement; settings: () => Settings; commit: (stroke: Stroke) => Promise<void>; activity: (active: boolean) => void; pending: Promise<void> };
-type Finished = { surfaceId: string; pageId: string; token: string; stroke: Stroke; outlines: [number, number][][] };
+type Finished = { surfaceId: string; pageId: string; token: string; stroke: Stroke; outlines: [number, number][][]; held?: boolean };
 const surfaces = new Map<string, Surface>();
 let observer: MutationObserver | undefined, frame = 0, previous = '';
 export const hasNativeInk = () => typeof window !== 'undefined' && !!window.NotetakerInk;
@@ -19,7 +20,7 @@ function configure() {
   const blocked = !!document.querySelector('dialog[open]');
   const values = [...surfaces].flatMap(([id, entry]) => {
     const settings = entry.settings(), canvas = entry.canvas, rect = canvas.getBoundingClientRect();
-    if (!settings.enabled || settings.tool !== 'pen' || settings.ink.nib !== 'round' || settings.ink.opacity !== 1 || blocked || document.hidden || !canvas.isConnected || !rect.width || !rect.height) return [];
+    if (!settings.enabled || settings.tool !== 'pen' || settings.ink.nib !== 'round' || settings.ink.glitter || settings.ink.opacity !== 1 || blocked || document.hidden || !canvas.isConnected || !rect.width || !rect.height) return [];
     const clip = { left: Math.max(0, rect.left), top: Math.max(0, rect.top), right: Math.min(innerWidth, rect.right), bottom: Math.min(innerHeight, rect.bottom) };
     // Clip to every scrolling/hidden ancestor, including the editor viewport.
     for (let parent = canvas.parentElement; parent; parent = parent.parentElement) {
@@ -44,11 +45,14 @@ async function finished(event: Event) {
   try {
     if (!entry || entry.settings().pageId !== detail.pageId) throw new Error('Native ink page is no longer mounted');
     let stroke = detail.stroke;
-    try {
-      const geometry = normalizeInkOutlines(detail.outlines);
-      if (!geometry.length) throw new Error('Native ink produced an empty outline');
-      stroke = { ...stroke, inkGeometry: geometry };
-    } catch (error) { console.error('Native outline fallback:', error); }
+    if (detail.held) stroke = snapHeldStroke(stroke);
+    if (stroke === detail.stroke) {
+      try {
+        const geometry = normalizeInkOutlines(detail.outlines);
+        if (!geometry.length) throw new Error('Native ink produced an empty outline');
+        stroke = { ...stroke, inkGeometry: geometry };
+      } catch (error) { console.error('Native outline fallback:', error); }
+    }
     entry.pending = entry.pending.catch(() => {}).then(() => entry.commit(stroke));
     await entry.pending;
   } catch (error) {

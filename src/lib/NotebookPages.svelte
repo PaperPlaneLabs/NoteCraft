@@ -8,13 +8,15 @@
   import type { StylusSettings } from './stylus';
   import type { PagePosition } from './notebook-position';
 
+  import type { RecolorTarget } from './recolor';
+
   let { pages, pageIndex = $bindable(0), viewport, topInset = 0, zoom, tool, ink, shape, filled, stylusOnly, stylus, readOnly, dimmed,
-    eraseMode, eraseTarget, onchange, oninsert, onedit, onpan, onzoom, onselect }:
+    eraseMode, eraseTarget, recolorTarget = 'all', onchange, oninsert, onedit, onpan, onzoom, onselect }:
     { pages: Page[]; pageIndex?: number; viewport: HTMLDivElement; topInset?: number; zoom: number; tool: Tool; ink: InkSettings;
       shape: Shape; filled: boolean; stylusOnly: boolean; stylus: StylusSettings; readOnly: boolean; dimmed: boolean;
-      eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
+      recolorTarget?: RecolorTarget; eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
       onchange: (page: Page) => void; oninsert: (point: Point) => void; onedit: (id: string) => void;
-      onpan: (dx: number, dy: number) => void; onzoom: (factor: number, anchor?: [number, number]) => void;
+      onpan: (dx: number, dy: number) => void; onzoom: (factor: number, anchor?: [number, number], pan?: [number, number]) => void;
       onselect: (count: number) => void } = $props();
 
   type CanvasView = ReturnType<typeof NotebookCanvas>;
@@ -47,11 +49,15 @@
     if (index === pageIndex) return;
     active()?.select([]); pageIndex = index; active()?.select([]); onselect(0);
   }
-  function pointerDown(event: PointerEvent, index: number) {
-    activate(index); pointers.set(event.pointerId, pages[index].id); pinnedIds = [...new Set([...pointers.values(), ...nativePages.keys()])];
+  function trackPointer(pointerId: number, index: number) {
+    activate(index); pointers.set(pointerId, pages[index].id); pinnedIds = [...new Set([...pointers.values(), ...nativePages.keys()])];
+  }
+  function releasePointer(pointerId: number) {
+    if (!pointers.delete(pointerId)) return;
+    pinnedIds = [...new Set([...pointers.values(), ...nativePages.keys()])]; schedule(false);
   }
   function pointerEnd(event: PointerEvent) {
-    pointers.delete(event.pointerId); pinnedIds = [...new Set([...pointers.values(), ...nativePages.keys()])]; schedule(false);
+    releasePointer(event.pointerId);
   }
   function updateVisible(selectCurrent = true) {
     if (!viewport || viewport.clientHeight <= 0) return;
@@ -134,14 +140,15 @@
     {@const size = pageDimensions(p)}
     <section bind:this={sections[p.id]} class="notebook-page" role="group" aria-label={'Page ' + (index + 1)}
       data-testid="notebook-page" data-page-id={p.id} data-active={index === pageIndex}
-      style:width={size.width * zoom + 'px'} onpointerdowncapture={event => pointerDown(event, index)}
+      style:width={size.width * zoom + 'px'} onpointerdowncapture={event => { if (event.pointerType !== 'touch') trackPointer(event.pointerId, index); }}
       onpointerup={pointerEnd} onpointercancel={pointerEnd} onlostpointercapture={pointerEnd}>
       <div class="page-label" class:current={index === pageIndex}>Page {index + 1}</div>
       <div bind:this={sheets[p.id]} class="paper-sheet" class:dimmed style:background={p.color} style:height={size.height * zoom + 'px'}>
         {#if index === pageIndex || visibleIds.includes(p.id) || pinnedIds.includes(p.id)}
           <NotebookCanvas bind:this={canvases[p.id]} page={p} {tool} {ink} {shape} {filled} {stylusOnly} {stylus} {readOnly} {zoom}
-            {eraseMode} {eraseTarget} {onchange} oninsert={point => { activate(index); oninsert(point); }}
+            {eraseMode} {eraseTarget} {recolorTarget} {onchange} oninsert={point => { activate(index); oninsert(point); }}
             onedit={id => { activate(index); onedit(id); }} {onpan} {onzoom}
+            ontouchcontact={(id, accepted) => accepted ? trackPointer(id, index) : releasePointer(id)}
             onselect={count => { if (index === pageIndex) onselect(count); }}/>
         {/if}
       </div>

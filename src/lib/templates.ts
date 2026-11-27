@@ -50,5 +50,7 @@ export function applyTemplate(page: Page, template: PageTemplate, fitContent = t
     for (const o of next.objects || []) { o.width = Math.max(1, o.width); o.height = Math.max(1, o.height); }
   }
   const background = keepBackground ? { background: page.background, backgroundFit: page.backgroundFit } : {};
-  return { ...next, ...template, ...background };
+  const result = { ...next, ...template, ...background };
+  if (result.background !== page.background || result.backgroundFit !== page.backgroundFit) delete result.pdfText;
+  return result;
 }

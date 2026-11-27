@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
+import { Path2D } from '@napi-rs/canvas';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import App from './App.svelte';
 import { loadLibrary } from './lib/storage';
 import { pageDimensions } from './lib/templates';
@@ -10,11 +11,108 @@ import { preferences } from './lib/preferences.svelte';
 beforeAll(() => {
   // A DOM-level behaviour check, not a visual or physical stylus test.
   Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve(), load: vi.fn().mockResolvedValue([]) }, configurable: true });
+  Object.defineProperty(globalThis, 'Path2D', { value: Path2D, configurable: true });
   const context = { ...Object.fromEntries(['clip', 'translate', 'scale', 'setTransform', 'clearRect', 'fillRect', 'drawImage', 'save', 'restore', 'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'fill', 'stroke', 'arc', 'ellipse', 'rect', 'strokeRect', 'setLineDash', 'fillText'].map(name => [name, vi.fn()])), measureText: (s: string) => ({ width: s.length * 10 }) };
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => context as unknown as CanvasRenderingContext2D);
   HTMLCanvasElement.prototype.setPointerCapture = vi.fn();
 });
 afterEach(cleanup);
+
+it('keeps the screen awake only while active and remembers the setting', async () => {
+  const wakeLockProperty = Object.getOwnPropertyDescriptor(navigator, 'wakeLock');
+  const release = vi.fn().mockResolvedValue(undefined);
+  const request = vi.fn().mockResolvedValue({ released: false, release });
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+  try {
+    render(App);
+    await screen.findByRole('heading', { name: 'All notes' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings & backup' }));
+    const toggle = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Keep screen on' });
+    expect(toggle.checked).toBe(false);
+    await fireEvent.click(toggle);
+    expect(request).toHaveBeenCalledWith('screen');
+    expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).keepScreenOn).toBe(true);
+
+    focus.mockReturnValue(false);
+    await fireEvent(window, new Event('blur'));
+    expect(release).toHaveBeenCalledTimes(1);
+    focus.mockReturnValue(true);
+    await fireEvent(window, new Event('focus'));
+    expect(request).toHaveBeenCalledTimes(2);
+
+    cleanup();
+    preferences.keepScreenOn = false;
+    render(App);
+    await screen.findByRole('heading', { name: 'All notes' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings & backup' }));
+    const savedToggle = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Keep screen on' });
+    expect(savedToggle.checked).toBe(true);
+    expect(request).toHaveBeenCalledTimes(3);
+    await fireEvent.click(savedToggle);
+    expect(release).toHaveBeenCalledTimes(3);
+  } finally {
+    cleanup();
+    focus.mockRestore();
+    hidden.mockRestore();
+    if (wakeLockProperty) Object.defineProperty(navigator, 'wakeLock', wakeLockProperty);
+    else Reflect.deleteProperty(navigator, 'wakeLock');
+  }
+});
+
+it('toggles glitter beside the palette independently for Pen and Brush without changing colour', async () => {
+  preferences.inks.pen.glitter = false; preferences.inks.brush.glitter = false;
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Glitter toggle' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  const color = preferences.inks.pen.color, nib = preferences.inks.pen.nib;
+  await fireEvent.click(screen.getByRole('button', { name: 'Glitter' }));
+  expect(preferences.inks.pen.glitter).toBe(true);
+  expect(preferences.inks.pen.color).toBe(color); expect(preferences.inks.pen.nib).toBe(nib);
+  await fireEvent.click(screen.getByRole('button', { name: 'Brush' }));
+  expect(screen.getByRole('button', { name: 'Glitter' }).getAttribute('aria-pressed')).toBe('false');
+  await fireEvent.click(screen.getByRole('button', { name: 'Pen' }));
+  expect(screen.getByRole('button', { name: 'Glitter' }).getAttribute('aria-pressed')).toBe('true');
+  await fireEvent.click(screen.getByRole('button', { name: 'Glitter' }));
+  expect(preferences.inks.pen.glitter).toBe(false);
+  await fireEvent.click(screen.getByRole('button', { name: 'Highlight' }));
+  const opacity = preferences.inks.highlighter.opacity;
+  await fireEvent.click(screen.getByRole('button', { name: 'Glitter' }));
+  expect(preferences.inks.highlighter.glitter).toBe(true);
+  expect(preferences.inks.highlighter.opacity).toBe(opacity);
+  const canvas = screen.getByTestId('ink-canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 91, buttons: 1, pressure: .5, clientX: 100, clientY: 100 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 91 });
+  await waitFor(async () => expect((await loadLibrary())?.notebooks.find(n => n.title === 'Glitter toggle')?.pages[0].strokes[0]).toMatchObject({ tool: 'highlighter', glitter: true, opacity }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Glitter' }));
+});
+
+it('selects the colour-change target and saves a recolour sweep with undo and redo', async () => {
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Recolour notes' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  const canvas = screen.getByTestId('ink-canvas');
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 51, buttons: 1, pressure: .5, clientX: 100, clientY: 100 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 51 });
+  const saved = async () => (await loadLibrary())?.notebooks.find(n => n.title === 'Recolour notes')?.pages[0];
+  await waitFor(async () => expect((await saved())?.strokes).toHaveLength(1));
+  const original = (await saved())!.strokes[0];
+  await fireEvent.click(screen.getByRole('button', { name: 'Change colour' }));
+  await fireEvent.change(screen.getByRole('combobox', { name: 'Colour change target' }), { target: { value: 'pen' } });
+  await fireEvent.input(screen.getByLabelText('Custom ink color'), { target: { value: '#fa535d' } });
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 52, buttons: 1, pressure: .5, clientX: 100, clientY: 100 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 52 });
+  await waitFor(async () => expect((await saved())?.strokes).toEqual([{ ...original, color: '#fa535d' }]));
+  await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(async () => expect((await saved())?.strokes).toEqual([original]));
+  await fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+  await waitFor(async () => expect((await saved())?.strokes[0].color).toBe('#fa535d'));
+});
 
 it('previews stylus alignment without changing notes, saves across reload, and can restore zero', async () => {
   preferences.stylus.offsetX = 0; preferences.stylus.offsetY = 0;
@@ -56,6 +154,7 @@ it('previews stylus alignment without changing notes, saves across reload, and c
   await fireEvent.pointerUp(canvas, { pointerType: 'pen', pointerId: 2 });
   await waitFor(async () => expect((await loadLibrary())?.notebooks.find(n => n.title === 'Aligned notes')?.pages[0].strokes[0].points).toEqual([[101.5, 98, .5]]));
   await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Stylus' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Test & adjust stylus' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Reset to zero' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Save offset' }));
@@ -87,8 +186,9 @@ it('persists stylus controls, toggles pen/eraser from the hardware event and res
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
   await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Stylus controls' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
-  await screen.findByRole('button', { name: 'Stylus controls' });
+  await screen.findByTestId('ink-canvas');
   await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Stylus' }));
   await fireEvent.input(screen.getByRole('slider', { name: 'Stylus stabilization' }), { target: { value: '.3' } });
   await fireEvent.input(screen.getByRole('slider', { name: 'Stylus pressure response' }), { target: { value: '1.4' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -104,6 +204,7 @@ it('persists stylus controls, toggles pen/eraser from the hardware event and res
   await fireEvent(window, new Event('notetaker-stylus-shortcut'));
   expect(screen.getByRole('button', { name: 'Pen' }).getAttribute('aria-pressed')).toBe('true');
   await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Stylus' }));
   const shortcutSelect = screen.getByRole('combobox', { name: 'Stylus shortcut' }) as HTMLSelectElement;
   await fireEvent.change(shortcutSelect, { target: { value: 'none' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -113,6 +214,7 @@ it('persists stylus controls, toggles pen/eraser from the hardware event and res
   cleanup(); render(App); await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'Open Stylus controls' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Stylus' }));
   expect((screen.getByRole('slider', { name: 'Stylus stabilization' }) as HTMLInputElement).value).toBe('0.3');
   expect((screen.getByRole('combobox', { name: 'Stylus shortcut' }) as HTMLSelectElement).value).toBe('none');
   await fireEvent.change(screen.getByRole('combobox', { name: 'Stylus shortcut' }), { target: { value: 'eraser' } });
@@ -124,7 +226,7 @@ it('scrolls through stacked pages, commits an in-progress stroke to its own page
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
   await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Vertical pages' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
-  await screen.findByRole('button', { name: 'Vertical pages' });
+  await screen.findByTestId('ink-canvas');
   await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
   const viewport = document.querySelector('.canvas-viewport') as HTMLDivElement;
@@ -174,12 +276,77 @@ it('scrolls through stacked pages, commits an in-progress stroke to its own page
   await waitFor(async () => expect((await savedNote())?.pages[1].strokes).toHaveLength(0));
 });
 
+it('groups existing and new pages in the sidebar and saves section changes without losing pages', async () => {
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Sectioned notebook' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  const pageCounter = screen.getByRole('button', { name: 'Show pages' });
+  const canvasPages = () => screen.getAllByTestId('notebook-page').map(element => element.dataset.pageId);
+  const savedNote = async () => (await loadLibrary())?.notebooks.find(n => n.title === 'Sectioned notebook');
+  await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
+  await fireEvent.click(pageCounter);
+  expect(pageCounter.textContent).not.toContain('Unsectioned');
+  const [first, second] = canvasPages();
+
+  async function createSection(name: string, startAtCurrentPage = false) {
+    await fireEvent.click(screen.getByRole('button', { name: 'Add section' }));
+    const dialog = screen.getByRole('dialog', { name: 'New section' });
+    await fireEvent.input(within(dialog).getByLabelText('Section name'), { target: { value: name } });
+    if (startAtCurrentPage) await fireEvent.click(within(dialog).getByRole('checkbox', { name: /Start section at page/ }));
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Create section' }));
+  }
+
+  await createSection('Lectures', true);
+  expect(pageCounter.textContent).toContain('Lectures');
+  await fireEvent.click(screen.getByRole('button', { name: 'Lectures 1 page' }));
+  expect(screen.queryByRole('button', { name: 'Go to page 2' })).toBeNull();
+  expect(canvasPages()).toEqual([first, second]);
+  await fireEvent.click(screen.getByRole('button', { name: 'Lectures 1 page' }));
+  await createSection('Practice');
+  expect(pageCounter.textContent).toContain('Lectures');
+  await fireEvent.click(screen.getByRole('button', { name: 'Add page to Practice' }));
+  const third = canvasPages()[2];
+  expect(pageCounter.textContent).toContain('Practice');
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Select pages' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Select page 1' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Move (1)' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Move 1 page' }));
+  await waitFor(() => expect(canvasPages()).toEqual([second, first, third]));
+  expect(pageCounter.textContent).toContain('Practice');
+
+  await fireEvent.click(await screen.findByRole('button', { name: 'Options for Practice' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Move up' }));
+  await waitFor(() => {
+    expect(canvasPages()).toEqual([third, second, first]);
+    expect(pageCounter.textContent).toMatch(/Page\s*1\s*\/\s*3\s*Practice/);
+  });
+  await waitFor(async () => expect((await savedNote())?.sections).toMatchObject([
+    { name: 'Practice', pageCount: 1 }, { name: 'Lectures', pageCount: 2 },
+  ]));
+
+  cleanup(); render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Sectioned notebook' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Show pages' }));
+  expect(screen.getByRole('button', { name: 'Practice 1 page' })).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Options for Practice' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Remove section and keep pages' }));
+  expect(canvasPages()).toEqual([third, second, first]);
+  expect(screen.getByRole('button', { name: 'Unsectioned 1 page' })).toBeTruthy();
+  await waitFor(async () => {
+    const notebook = await savedNote();
+    expect(notebook?.sections).toMatchObject([{ name: 'Lectures', pageCount: 2 }]);
+    expect(notebook?.pages.map(p => p.id)).toEqual([third, second, first]);
+  });
+});
+
 it('previews templates without saving, applies to all pages, undoes independently, and inherits new paper', async () => {
   render(App); await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
   await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Template integration' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
-  await screen.findByRole('button', { name: 'Template integration' });
+  await screen.findByTestId('ink-canvas');
   await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Text' }));
   const canvas = screen.getByTestId('ink-canvas');
@@ -190,11 +357,13 @@ it('previews templates without saving, applies to all pages, undoes independentl
   const savedNote = async () => (await loadLibrary())?.notebooks.find(n => n.title === 'Template integration');
   await waitFor(async () => expect((await savedNote())?.pages[1].texts).toHaveLength(1));
   const before = (await savedNote())!;
+  await fireEvent.click(screen.getByRole('button', { name: 'Notebook options' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Page template' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Black paper' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Template Cornell A' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
   expect(await savedNote()).toEqual(before);
+  await fireEvent.click(screen.getByRole('button', { name: 'Notebook options' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Page template' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Black paper' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Template Cornell A' }));
@@ -225,6 +394,7 @@ it('previews templates without saving, applies to all pages, undoes independentl
   });
   cleanup(); render(App); await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'Open Template integration' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Notebook options' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Page template' }));
   expect((screen.getByRole('button', { name: 'Black paper' })).getAttribute('aria-pressed')).toBe('true');
   expect((screen.getByRole('combobox', { name: 'Page size' }) as HTMLSelectElement).value).toBe('a5');
@@ -236,7 +406,7 @@ it('creates a notebook, adds a page and text, undoes/redoes, and persists across
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
   await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Tablet smoke test' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
-  await screen.findByRole('button', { name: 'Tablet smoke test' });
+  await screen.findByTestId('ink-canvas');
   await fireEvent.click(screen.getByRole('button', { name: 'Add page' }));
   expect(screen.getAllByTestId('notebook-page')).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Show pages' }).textContent).toMatch(/Page\s*2\s*\/\s*2/);
@@ -262,10 +432,56 @@ it('creates a notebook, adds a page and text, undoes/redoes, and persists across
   cleanup(); render(App);
   await screen.findByRole('heading', { name: 'All notes' });
   await fireEvent.click(screen.getByRole('button', { name: 'Open Tablet smoke test' }));
-  await screen.findByRole('button', { name: 'Tablet smoke test' });
+  await screen.findByRole('button', { name: 'Show pages' });
   expect(screen.getAllByTestId('notebook-page')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
   expect((screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('places a toolbar smiley with a tap and saves it through undo and redo', async () => {
+  render(App); await screen.findByRole('heading', { name: 'All notes' });
+  await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
+  await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Smiley placement' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
+  const brush = screen.getByRole('button', { name: 'Brush' });
+  await fireEvent.click(brush);
+  await fireEvent.click(screen.getByRole('button', { name: 'Tool settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Stylus' }));
+  const inputMode = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Stylus writes; fingers pan' });
+  expect(inputMode.checked).toBe(true);
+  await fireEvent.click(inputMode);
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Insert smileys' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Winking' }));
+  await screen.findByText('Tap the page to place the smiley');
+
+  const canvas = screen.getByTestId('ink-canvas');
+  const page = await waitFor(async () => {
+    const saved = (await loadLibrary())?.notebooks.find(n => n.title === 'Smiley placement');
+    expect(saved).toBeDefined();
+    return saved!.pages[0];
+  });
+  const size = pageDimensions(page);
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, size.width, size.height);
+  const tap = { pointerType: 'touch', pointerId: 1, button: 0, clientX: 100, clientY: 120 };
+  await fireEvent.pointerDown(canvas, tap);
+  await fireEvent.pointerMove(canvas, { ...tap, clientX: 150 });
+  await fireEvent.pointerUp(canvas, { ...tap, clientX: 150 });
+  expect(screen.getByText('Tap the page to place the smiley')).toBeTruthy();
+  await fireEvent.pointerDown(canvas, tap);
+  await fireEvent.pointerUp(canvas, tap);
+  expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).stylusOnly).toBe(false);
+  expect(brush.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByText('Tap the page to place the smiley')).toBeNull();
+
+  const savedObjects = async () => (await loadLibrary())?.notebooks.find(n => n.title === 'Smiley placement')?.pages[0].objects || [];
+  const object = { kind: 'sticker', sticker: 'smiley-winking', x: 68, y: 88, width: 64, height: 64 };
+  await waitFor(async () => expect(await savedObjects()).toMatchObject([object]));
+  await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(async () => expect(await savedObjects()).toEqual([]));
+  await fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+  await waitFor(async () => expect(await savedObjects()).toMatchObject([object]));
 });
 
 it('saves editable sticky notes and tables, searches them, and preserves theme and zoom choices', async () => {
@@ -273,9 +489,9 @@ it('saves editable sticky notes and tables, searches them, and preserves theme a
   await fireEvent.click(screen.getByRole('button', { name: 'New notebook' }));
   await fireEvent.input(screen.getByPlaceholderText('Something worth remembering'), { target: { value: 'Toolbar integration' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Create notebook' }));
-  await screen.findByRole('button', { name: 'Toolbar integration' });
+  await screen.findByTestId('ink-canvas');
   const tap = async (label: string) => {
-    await fireEvent.click(screen.getByRole('button', { name: 'Insert tools' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'All tools' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Insert ' + label.toLowerCase() }));
     const canvas = screen.getByTestId('ink-canvas');
     canvas.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 820, bottom: 1160, width: 820, height: 1160, toJSON: () => ({}) });
@@ -297,15 +513,21 @@ it('saves editable sticky notes and tables, searches them, and preserves theme a
   await fireEvent.click(screen.getByRole('button', { name: 'Search this notebook' }));
   await fireEvent.input(screen.getByRole('textbox', { name: 'Find text on pages' }), { target: { value: 'photosynthesis' } });
   expect(screen.getByText('2 results')).toBeTruthy();
-  await fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+  expect(screen.queryByRole('button', { name: 'Switch to dark mode' })).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'Notebook options' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Writing settings' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'dark' }));
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(JSON.parse(localStorage.getItem('notetaker-preferences')!).theme).toBe('dark');
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
   await fireEvent.click(screen.getByRole('button', { name: '80%' }));
   expect((screen.getByRole('button', { name: 'Zoom options' })).textContent).toContain('80%');
   expect((document.querySelector('.notebook-page[data-active="true"]') as HTMLElement).style.width).toBe('656px');
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Fit page to screen' }));
-  expect((screen.getByRole('button', { name: 'Zoom options' })).textContent).toContain('Fit page');
+  expect(screen.getByRole('button', { name: 'Zoom options' }).getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button', { name: 'Zoom options' }).title).toBe('Fit page');
   await fireEvent.click(screen.getByRole('button', { name: 'Reading mode' }));
   expect(screen.queryByRole('button', { name: 'Pen' })).toBeNull();
   const before = await loadLibrary();

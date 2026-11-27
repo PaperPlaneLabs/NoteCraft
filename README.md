@@ -36,6 +36,8 @@ npm run android:build
 
 The debug APK is written under `src-tauri/gen/android/app/build/outputs/apk/`. `ANDROID_HOME`, `NDK_HOME`, and `JAVA_HOME` must point to valid installed toolchains. A native Android share sheet exports PDFs, page images, and notebook backups using a scoped FileProvider.
 
+To annotate a PDF from Files or another Android app, choose **Open with → Notetaker**. Notetaker imports a copy into a new notebook and opens it for writing.
+
 If the project is on a different Windows drive from the Cargo cache, Kotlin incremental compilation is disabled in this project's Gradle properties to avoid cross-drive cache failures.
 
 ## Windows
@@ -56,27 +58,35 @@ Windows requires MSVC Build Tools and WebView2. Exports use the native save dial
 - Image and PDF import; PNG and multipage PDF export.
 - Automatic offline persistence and notebook backup import/export.
 
+## Writing tools and settings
+
+Tap the named tool button beside the width presets to open **Writing settings**, or tap an already selected drawing tool again. **Tool** opens directly to colour, width, opacity, and the options for that tool, with a colour/width sample. Each writing tool retains its own preferences. **Stylus** groups pressure, stabilization, shortcuts, and calibration; minimum contact pressure is under **Advanced contact settings**. **Workspace** contains theme, paper dimming, and top/bottom toolbar placement.
+
+The settings categories and Done button stay visible while the content scrolls. Compact screens use horizontal category navigation. Tool labels appear on wider screens; **All tools** provides a labeled grid of writing and insert tools on smaller screens. Selecting a writing tool brings its button into view. The eraser shows its current target beside its width and offers a target selector in the quick controls. Browser checks cover landscape, portrait, and compact layouts; physical tablet validation of this UI update is pending.
+
 ## Tablet toolbar update (0.2)
 
-The toolbar now uses floating capsules inspired by the supplied Notewise reference. On smaller tablets, swipe the tool row to reach every tool. Undo and redo stay visible. The toolbar can collapse or move to the bottom through **Tools & appearance**.
+The toolbar now uses floating capsules inspired by the supplied Notewise reference. On smaller tablets, swipe the tool row to reach every tool. Undo and redo stay visible. The toolbar can collapse or move to the bottom through **Writing settings → Workspace**.
 
 - Brush and calligraphy pen tips, a fading laser pointer, more shapes, fill, opacity, smoothing, and separate remembered colours and widths for each drawing tool.
 - Partial ink erasing, whole-stroke erasing, highlighter-only erasing, and an option to erase all object types.
 - Images placed on the page, editable sticky notes and tables, eight vector stickers, and study tape. Tape hides content; tap it with Pan or Reading mode to reveal it.
 - Lasso selects ink, text and objects. Drag to move, resize with − / +, duplicate, cut, copy, paste, or delete. The notebook clipboard keeps the last ten selections until the editor closes.
-- Notebook search finds typed text, sticky-note text and table cells. Reading mode uses the stylus and fingers to pan without drawing.
+- Notebook search finds typed text, sticky-note text, table cells and embedded text from newly imported PDFs. Select a PDF result to scroll to its line. Reading mode uses the stylus and fingers to pan without drawing.
+- Long-press a page thumbnail to add, rename or remove its bookmark. Saved bookmarks appear at the top of the page navigator.
+- With Pen, draw a line, circle or arrow in a single stroke, hold the tip still for about half a second, then lift to snap it into an editable shape.
 - Light, dark and system themes, with optional paper dimming. Preferences persist on the device. Paper dimming affects viewing only; the saved/exported colours stay intact.
 - Zoom menu with **Fit page to screen**, **Fit width**, 50%, **80%**, 100%, 125%, 150%, 200%, a slider, and custom values from 20–400%. 100% uses the selected page format's logical size (820 px wide for portrait A4). Fit modes recalculate on tablet rotation, page size and sidebar changes; manual zoom stays fixed.
 
-Old notebook backups remain compatible. New objects are editable in backups and included in PNG/PDF exports. The current version still lacks OCR, searchable imported PDF text, comprehensive native palm rejection, audio recording, cloud sync, advanced object rotation/cropping, and full Notewise parity.
+Old notebook backups remain compatible. New objects are editable in backups and included in PNG/PDF exports. Scanned PDFs require OCR to gain a text layer before import.
 
-PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages become raster backgrounds; PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Search covers titles and typed text. Jetpack Ink handwriting received successful hands-on feedback on the OnePlus Pad 3; other devices still need validation.
+PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages use raster backgrounds and store available text separately for search. PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Jetpack Ink handwriting received successful hands-on feedback on the OnePlus Pad 3; other devices still need validation.
 
 ## Android native ink: Jetpack Ink
 
 **Jetpack Ink is the preferred engine for future Android handwriting work.** On 3 November 2026, after testing the installed build on the OnePlus Pad 3, the user reported that it “works very well” and chose to continue with Jetpack Ink. See the [architecture decision and implementation notes](docs/jetpack-ink.md).
 
-The current Android toggle is **Tools & appearance → Stylus → Native ink (experimental)**. Jetpack Ink 1.0.0 handles live stylus movement in an Android overlay, requests unbuffered pen input, and uses Android motion prediction. Only finished real input points and the finished vector outline cross into the notebook. The native preview remains visible until WebView confirms the replacement canvas frame is ready.
+The current Android toggle is **Writing settings → Stylus → Native ink (experimental)**. Jetpack Ink 1.1.0-alpha11 handles live stylus movement in an Android overlay, requests unbuffered pen input, and uses Android motion prediction. This prerelease includes the upstream graphics-resource cleanup fix needed after scrolling/zooming exhausted memory on the OnePlus Pad 3. Only finished real input points and the finished vector outline cross into the notebook. The native preview remains visible until WebView confirms the replacement canvas frame is ready.
 
 Native ink currently applies to the **round Pen at 100% opacity**. Brush, highlighter, calligraphy, translucent ink, dimmed paper, mouse/finger drawing, and other tools use the existing canvas path. The native pen has its own smoothing and brush shape; the standard Smoothing/Stabilization controls continue to govern standard ink. Pressure response, contact threshold, color, width, and screen-space stylus offsets apply to native input. Switching tools, undo/redo, exports, and leaving the notebook wait for native strokes to finish.
 
@@ -86,17 +96,17 @@ The feature is enabled on the tested tablet. Fresh installations remain opt-in, 
 
 ## Floating tablet toolbar (0.3.5)
 
-Drawing controls float over the scrolling notebook instead of taking up a separate header. The compact main row keeps writing tools in reach, with ink controls directly below it. In portrait, **Insert tools** opens images, text, sticky notes, stickers, tables and study tape; wider screens show those tools in the main row. The notebook name and save indicator are in the footer, and Favorites is in Notebook options. Top and bottom toolbar placement remain available in Tools & appearance. Page jumps, Fit page and saved notebook positions account for the floating toolbar so the resumed writing is visible below it.
+Drawing controls float over the scrolling notebook instead of taking up a separate header. The compact main row keeps writing tools in reach, with ink controls directly below it. On smaller screens, **All tools → Add to page** opens images, text, sticky notes, stickers, tables and study tape; wider screens show those tools in the main row. The notebook name and save indicator are in the footer, and Favorites is in Notebook options. Top and bottom toolbar placement remain available in Writing settings. Page jumps, Fit page and saved notebook positions account for the floating toolbar so the resumed writing is visible below it.
 
 ## Resume notebook position (0.3.4)
 
-Each notebook remembers its page, position within the page, and zoom on this device. Reopening restores that view, including horizontal panning when zoomed in. Position is saved after scrolling, when leaving the notebook, and when the app goes into the background. The saved page follows its ID if pages are inserted before it; if it is deleted, the nearest remaining page is used. View positions do not change notebook contents or backups.
+Each notebook remembers its page, position within the page, zoom, and zoom lock on this device. Use the padlock beside the zoom percentage to hold the current magnification; pinch, Ctrl+wheel, zoom shortcuts, and zoom controls cannot change it until unlocked. Panning and scrolling remain available. Locking a fitted view freezes its current scale, including across rotation and window resizing. Reopening restores that view, including horizontal panning when zoomed in. Position is saved after scrolling, when leaving the notebook, and when the app goes into the background. The saved page follows its ID if pages are inserted before it; if it is deleted, the nearest remaining page is used. View positions do not change notebook contents or backups.
 
 ## Stylus controls and responsive ink (0.3.3)
 
-**Stylus alignment:** Open **Settings & backup → Test & adjust stylus** on the home page, or the same button in **Tools & appearance → Stylus**. Move ink up/down/left/right in 1 px steps, or type half-pixel values, within ±20 px. The scratch pad uses the notebook canvas and current pen settings; switch between **No offset** (grey) and **Adjusted** (blue), then scribble or tap the targets. Existing test strokes stay in place as you change the correction. Scratch strokes never enter your notebooks. Changes affect notebooks only after **Save offset**; Cancel discards the draft. The correction is saved on this device for new stylus input across every notebook, including erasing, shapes and selection. It stays the same size on screen at different page zoom levels, uses CSS pixels, and leaves mouse/touch coordinates and existing notes unchanged. Reset both axes to zero and save to disable it. A fixed offset helps a consistent tip misalignment; it cannot fully correct an angle-dependent gap or ink that trails behind a moving pen.
+**Stylus alignment:** Open **Settings & backup → Test & adjust stylus** on the home page, or the same button in **Writing settings → Stylus**. Move ink up/down/left/right in 1 px steps, or type half-pixel values, within ±20 px. The scratch pad uses the notebook canvas and current pen settings; switch between **No offset** (grey) and **Adjusted** (blue), then scribble or tap the targets. Existing test strokes stay in place as you change the correction. Scratch strokes never enter your notebooks. Changes affect notebooks only after **Save offset**; Cancel discards the draft. The correction is saved on this device for new stylus input across every notebook, including erasing, shapes and selection. It stays the same size on screen at different page zoom levels, uses CSS pixels, and leaves mouse/touch coordinates and existing notes unchanged. Reset both axes to zero and save to disable it. A fixed offset helps a consistent tip misalignment; it cannot fully correct an angle-dependent gap or ink that trails behind a moving pen.
 
-Open **Tools & appearance → Stylus** to set stabilization, pressure-sensitive width, pressure response, the minimum contact pressure and the pen/eraser shortcut. Stabilization defaults to 15% for closer tracking; increasing it steadies small hand movements. Pressure response above 1 makes light contact produce wider ink. Keep the contact threshold at 0 unless unwanted marks appear; raising it can exclude light strokes. These controls affect new strokes and are saved on the device.
+Open **Writing settings → Stylus** to set stabilization, pressure-sensitive width, pressure response, the minimum contact pressure and the pen/eraser shortcut. Stabilization defaults to 15% for closer tracking; increasing it steadies small hand movements. Pressure response above 1 makes light contact produce wider ink. Keep the contact threshold at 0 unless unwanted marks appear; raising it can exclude light strokes. These controls affect new strokes and are saved on the device.
 
 Live and saved ink use the same endpoint rendering, so lifting the pen does not reshape the stroke. Drawing repaints only the affected region, and completed strokes on handwriting pages are added to the cached page without rebuilding all earlier ink. Pages with typed text or study tape rebuild on save to preserve their layer order. Undo, erasing, page templates and zoom still rebuild the page as needed.
 
@@ -112,7 +122,7 @@ Each page keeps its own drawings, template and undo history. Only pages near the
 
 Pen, brush and highlighter outlines use continuous curves. The notebook canvas redraws at the display resolution when fitting or zooming the page, keeping thin ink sharper on high-resolution tablets. Extreme zoom uses a bounded canvas buffer to limit memory use.
 
-For writing adjustments, tap the active Pen or Brush again, or open **Tools & appearance**. Each tool remembers its own **Smoothing**, width, opacity and round/calligraphy tip. **Stylus writes; fingers pan** is available in the same settings and from the editor footer.
+For writing adjustments, tap the active Pen or Brush again, or open **Writing settings**. Each tool remembers its own **Smoothing**, width, opacity and round/calligraphy tip. **Stylus writes; fingers pan** is available in the same settings and from the editor footer.
 
 ## Saved page templates (0.3)
 

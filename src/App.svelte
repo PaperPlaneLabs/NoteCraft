@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { invoke, isTauri } from '@tauri-apps/api/core';
   import LibraryView from './lib/LibraryView.svelte';
   import Editor from './lib/Editor.svelte';
   import Icon from './lib/Icon.svelte';
@@ -8,6 +9,8 @@
   import { clone, uid, createNotebook, prepareLibrary, immutablePage, validateLibrary, type Library } from './lib/model';
   import { imagePage, importPdf, saveFile } from './lib/files';
   import { preferences, isDark, loadPreferences, savePreferences } from './lib/preferences.svelte';
+  import { flushNativeInk } from './lib/native-ink';
+  import { keepScreenAwake, supportsKeepScreenOn } from './lib/screen-awake';
 
   let library = $state<Library>(seedLibrary());
   let activeId = $state('');
@@ -18,6 +21,8 @@
   let toast = $state('');
   let toastError = $state(false);
   let busy = $state(false);
+  let pdfRequested = $state(false);
+  let receivingPdf = false;
   let toastTimer: ReturnType<typeof setTimeout>;
   let revision = 0;
   const persistence = createPersistence();
@@ -42,16 +47,30 @@
     window.addEventListener('popstate', pop);
     const flush = () => { if (document.visibilityState === 'hidden' && ready && !loadError) void persist(); };
     document.addEventListener('visibilitychange', flush);
+    const requestPdf = () => { pdfRequested = true; };
+    if (isTauri() && /Android/i.test(navigator.userAgent)) {
+      window.addEventListener('notetaker-open-pdf', requestPdf);
+      requestPdf();
+    }
     return () => {
       media.removeEventListener('change', themeChanged); document.removeEventListener('visibilitychange', flush);
       window.removeEventListener('popstate', pop); clearTimeout(toastTimer);
+      window.removeEventListener('notetaker-open-pdf', requestPdf);
       clearTimeout(saveTimer); clearTimeout(retryTimer);
       if (ready && !loadError) void saveLibrary(library, persistence).catch(() => {});
     };
   });
   $effect(() => {
+    if (ready && !busy && pdfRequested) untrack(() => void receivePdf());
+  });
+  $effect(() => {
     document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
     if (preferencesReady) savePreferences();
+  });
+  $effect(() => {
+    if (preferencesReady && preferences.keepScreenOn && supportsKeepScreenOn()) {
+      return keepScreenAwake(() => message('Could not keep the screen on.', true));
+    }
   });
   $effect(() => {
     if (!ready || loadError) return;
@@ -78,11 +97,32 @@
     }
   }
   function open(id: string) { const note = library.notebooks.find(n => n.id === id); if (note) note.updated = Date.now(); activeId = id; window.history.pushState({ notebookId: id }, ''); }
+  async function receivePdf() {
+    if (receivingPdf) return;
+    receivingPdf = true;
+    pdfRequested = false;
+    try {
+      const payload = await invoke<ArrayBuffer>('take_android_pdf');
+      if (!payload.byteLength) return;
+      if (payload.byteLength < 4) throw new Error('The PDF could not be read.');
+      const nameLength = new DataView(payload).getUint32(0, true);
+      if (nameLength > payload.byteLength - 4) throw new Error('The PDF could not be read.');
+      const name = new TextDecoder().decode(new Uint8Array(payload, 4, nameLength));
+      await importFile(new File([payload.slice(4 + nameLength)], name, { type: 'application/pdf' }));
+      pdfRequested = true;
+    } catch (error) {
+      message(error instanceof Error ? error.message : String(error), true);
+    } finally {
+      receivingPdf = false;
+    }
+  }
   async function importFile(file: File) {
     busy = true;
     try {
-      if (/\.pdf$/i.test(file.name)) {
-        const notebook = await importPdf(file, message); notebook.pages = notebook.pages.map(immutablePage); library.notebooks.unshift(notebook); open(notebook.id); message('PDF imported. Make it your own.');
+      if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+        const notebook = await importPdf(file, message);
+        if (activeId) await flushNativeInk();
+        notebook.pages = notebook.pages.map(immutablePage); library.notebooks.unshift(notebook); open(notebook.id); message('PDF imported. Make it your own.');
       } else if (file.type.startsWith('image/')) {
         const notebook = createNotebook(file.name.replace(/\.[^.]+$/, ''), '#719c89', 'blank'); notebook.pages = [immutablePage(await imagePage(file))]; library.notebooks.unshift(notebook); open(notebook.id); message('Image imported. You can write right on it.');
       } else {

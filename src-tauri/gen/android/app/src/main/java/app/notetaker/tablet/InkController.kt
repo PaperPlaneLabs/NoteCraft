@@ -28,9 +28,7 @@ import androidx.input.motionprediction.MotionEventPredictor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
-import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
@@ -41,7 +39,8 @@ class InkController(private val activity: Activity, private val webView: WebView
         val width: Float, val height: Float, val size: Float, val color: String,
         val pressure: Boolean, val response: Float, val minimum: Float, val offsetX: Float, val offsetY: Float)
     private data class Dot(val x: Float, val y: Float, val radius: Float, val color: Int)
-    private data class Pending(val token: String, val surface: Surface, val layer: Layer, var dot: Dot? = null)
+    private data class Pending(val token: String, val surface: Surface, val layer: Layer, var dot: Dot? = null,
+        var held: Boolean = false)
     private class DotPreview(activity: Activity) : View(activity) {
         val dots = mutableMapOf<InProgressStrokeId, Dot>()
         val pageToView = Matrix()
@@ -69,7 +68,8 @@ class InkController(private val activity: Activity, private val webView: WebView
     }
     private data class Active(val layer: Layer, val id: InProgressStrokeId, val pointerId: Int,
         val predictor: MotionEventPredictor, var last: MotionEvent, val eventToPage: Matrix,
-        val start: FloatArray, var stationary: Boolean = true)
+        val start: FloatArray, var stationary: Boolean = true,
+        var holdX: Float = last.x, var holdY: Float = last.y, var holdSince: Long = last.eventTime)
 
     private val root = FrameLayout(activity).apply { isClickable = false; isFocusable = false }
     private val layers = mutableMapOf<String, Layer>()
@@ -222,7 +222,7 @@ class InkController(private val activity: Activity, private val webView: WebView
                         .put("size", source.size).put("opacity", 1).put("pressure", source.pressure).put("nib", "round")
                         .put("streamline", 0).put("constantWidth", !source.pressure).put("points", points)
                     emit("notetaker-native-ink-finished", JSONObject().put("surfaceId", source.id).put("pageId", source.pageId)
-                        .put("token", pending.token).put("stroke", saved).put("outlines", outlines))
+                        .put("token", pending.token).put("stroke", saved).put("outlines", outlines).put("held", pending.held))
                     Log.i("NotetakerInk", "Finished ${pending.token}: ${points.length()} real points, ${outlines.length()} outlines")
                 }
                 publishDiagnostics()
@@ -236,17 +236,29 @@ class InkController(private val activity: Activity, private val webView: WebView
         layer.surface = surface
         val web = windowOrigin(webView)
         val parent = windowOrigin(root)
-        val left = floor(surface.clip.left * density + web[0] - parent[0])
-        val top = floor(surface.clip.top * density + web[1] - parent[1])
-        val width = ceil(surface.clip.right * density + web[0] - parent[0] - left).toInt().coerceAtLeast(1)
-        val height = ceil(surface.clip.bottom * density + web[1] - parent[1] - top).toInt().coerceAtLeast(1)
-        layer.left = left + parent[0]; layer.top = top + parent[1]
-        layer.view.layoutParams = FrameLayout.LayoutParams(width, height).apply { leftMargin = left.toInt(); topMargin = top.toInt() }
-        layer.preview.layoutParams = FrameLayout.LayoutParams(width, height).apply { leftMargin = left.toInt(); topMargin = top.toInt() }
+        // Scrolling/zooming changes the page clip on every frame. Resizing Ink's SurfaceView
+        // for each clip rebuilds its GPU buffers. Keep a viewport-sized surface and mask the
+        // area outside the visible page instead; only a window resize reallocates buffers.
+        val left = web[0] - parent[0]
+        val top = web[1] - parent[1]
+        val width = webView.width.coerceAtLeast(1)
+        val height = webView.height.coerceAtLeast(1)
+        layer.left = (left + parent[0]).toFloat(); layer.top = (top + parent[1]).toFloat()
+        for (view in listOf(layer.view, layer.preview)) {
+            val params = view.layoutParams as? FrameLayout.LayoutParams
+            if (params == null || params.width != width || params.height != height || params.leftMargin != left || params.topMargin != top) {
+                view.layoutParams = FrameLayout.LayoutParams(width, height).apply { leftMargin = left; topMargin = top }
+            }
+        }
         layer.preview.pageToView.setValues(floatArrayOf(surface.rect.width() * density / surface.width, 0f,
             surface.rect.left * density + web[0] - layer.left, 0f, surface.rect.height() * density / surface.height,
             surface.rect.top * density + web[1] - layer.top, 0f, 0f, 1f))
-        val mask = Path()
+        val mask = Path().apply { addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW) }
+        val pageClip = Path().apply {
+            addRect(surface.clip.left * density, surface.clip.top * density,
+                surface.clip.right * density, surface.clip.bottom * density, Path.Direction.CW)
+        }
+        mask.op(pageClip, Path.Op.DIFFERENCE)
         for (box in excluded) mask.addRect(box.left * density + web[0] - layer.left, box.top * density + web[1] - layer.top,
             box.right * density + web[0] - layer.left, box.bottom * density + web[1] - layer.top, Path.Direction.CW)
         layer.view.maskPath = mask
@@ -304,7 +316,12 @@ class InkController(private val activity: Activity, private val webView: WebView
                 if ((event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_POINTER_UP) &&
                     event.getPointerId(event.actionIndex) == current.pointerId) {
                     if (Build.VERSION.SDK_INT >= 33 && event.flags and MotionEvent.FLAG_CANCELED != 0) cancelActive()
-                    else { showDot(current); current.layer.view.finishStroke(corrected, current.pointerId); current.last.recycle(); active = null }
+                    else {
+                        current.layer.pending[current.id]?.held = !current.stationary && corrected.eventTime - current.holdSince >= 550
+                        showDot(current)
+                        current.layer.view.finishStroke(corrected, current.pointerId)
+                        endContact(current)
+                    }
                 } else {
                     val prediction = current.predictor.predict()
                     current.layer.view.addToStroke(corrected, current.pointerId, prediction)
@@ -321,14 +338,22 @@ class InkController(private val activity: Activity, private val webView: WebView
     }
 
     private fun trackContact(current: Active, event: MotionEvent) {
-        if (!current.stationary) return
-        val point = FloatArray(2)
+        val point = if (current.stationary) FloatArray(2) else null
+        val tolerance = 6f * density
         for (i in 0..event.historySize) {
-            point[0] = if (i < event.historySize) event.getHistoricalX(0, i) else event.x
-            point[1] = if (i < event.historySize) event.getHistoricalY(0, i) else event.y
-            current.eventToPage.mapPoints(point)
-            if (hypot(point[0] - current.start[0], point[1] - current.start[1]) > .5f) {
-                current.stationary = false; return
+            val historical = i < event.historySize
+            val x = if (historical) event.getHistoricalX(0, i) else event.x
+            val y = if (historical) event.getHistoricalY(0, i) else event.y
+            val dx = x - current.holdX
+            val dy = y - current.holdY
+            if (dx * dx + dy * dy > tolerance * tolerance) {
+                current.holdX = x; current.holdY = y
+                current.holdSince = if (historical) event.getHistoricalEventTime(i) else event.eventTime
+            }
+            if (point != null && current.stationary) {
+                point[0] = x; point[1] = y
+                current.eventToPage.mapPoints(point)
+                if (hypot(point[0] - current.start[0], point[1] - current.start[1]) > .5f) current.stationary = false
             }
         }
     }
@@ -373,17 +398,23 @@ class InkController(private val activity: Activity, private val webView: WebView
         val current = active ?: return
         showDot(current)
         current.layer.view.finishStroke(current.last, current.pointerId)
-        current.last.recycle(); active = null
+        endContact(current)
     }
     fun cancelActive() {
         val current = active ?: return
         current.layer.view.cancelStroke(current.id)
         current.layer.pending.remove(current.id)
         current.layer.preview.dots.remove(current.id); current.layer.preview.invalidate()
-        current.last.recycle(); active = null; cancelled++
+        endContact(current)
+        cancelled++
         if (Build.VERSION.SDK_INT >= 35 && current.layer.pending.isEmpty()) current.layer.view.requestedFrameRate = 0f
         emit("notetaker-native-ink-cancelled", JSONObject().put("surfaceId", current.layer.surface.id))
         publishDiagnostics(); idleIfReady()
+    }
+    private fun endContact(current: Active) {
+        current.last.recycle()
+        active = null
+        emit("notetaker-native-ink-contact-ended", JSONObject())
     }
     fun pause() { finishActive() }
     private fun idleIfReady() {

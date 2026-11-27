@@ -3,6 +3,8 @@ package app.notetaker.tablet
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.provider.OpenableColumns
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -18,8 +20,66 @@ class ExportArgs {
     lateinit var mime: String
 }
 
+@InvokeArg
+class KeepScreenOnArgs {
+    var enabled: Boolean = false
+}
+
 @TauriPlugin
 class ExportPlugin(private val activity: Activity) : Plugin(activity) {
+    @Command
+    fun setKeepScreenOn(invoke: Invoke) {
+        val enabled = invoke.parseArgs(KeepScreenOnArgs::class.java).enabled
+        activity.runOnUiThread {
+            val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (enabled) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+            invoke.resolve(JSObject())
+        }
+    }
+
+    @Command
+    fun takePdf(invoke: Invoke) {
+        val uri = (activity as? MainActivity)?.takePdfUri()
+        if (uri == null) {
+            invoke.resolve(JSObject())
+            return
+        }
+        Thread {
+            var staged: File? = null
+            try {
+                val resolver = activity.contentResolver
+                val displayName = runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull()
+                val name = displayName?.substringAfterLast('/')?.trim()?.take(240)
+                    ?.takeIf { it.isNotEmpty() } ?: "Document.pdf"
+                val directory = File(activity.cacheDir, "notetaker-pdf-imports").apply { mkdirs() }
+                val file = File.createTempFile("incoming-", ".pdf", directory)
+                staged = file
+                val limit = 30 * 1024 * 1024
+                val source = resolver.openInputStream(uri) ?: error("The file is unavailable.")
+                source.use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > limit) error("Choose a PDF smaller than 30 MB.")
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                invoke.resolve(JSObject().put("file", file.name).put("name", name))
+            } catch (error: Exception) {
+                staged?.delete()
+                invoke.reject("Couldn't open the PDF: ${error.message}")
+            }
+        }.start()
+    }
+
     @Command
     fun shareFile(invoke: Invoke) {
         try {

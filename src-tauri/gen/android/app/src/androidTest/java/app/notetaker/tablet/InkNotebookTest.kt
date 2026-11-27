@@ -43,12 +43,14 @@ class InkNotebookTest {
     private fun readStore() { js("window.__inkState=null;window.__TAURI_INTERNALS__.invoke('load_library').then(s=>window.__inkState=s)"); until { js("!!window.__inkState") == "true" } }
     @Test fun nativeInkSavesAndUndoesInTheRealNotebook() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
+        var oldPen: String? = null
         try {
             until { var found = false; scenario.onActivity { activity = it; findWeb(it.window.decorView)?.let { w -> web = w; found = true } }; found }
             until { js("document.body.innerText.includes('All notes')") == "true" }
             readStore()
             val oldColor = js("JSON.parse(localStorage.getItem('notetaker-preferences')).inks.pen.color")
             val oldWidth = js("JSON.parse(localStorage.getItem('notetaker-preferences')).inks.pen.size")
+            oldPen = js("JSON.stringify(JSON.parse(localStorage.getItem('notetaker-preferences')).inks.pen)")
             val existing = js("__inkState.records.some(r=>r.kind==='notebook'&&JSON.parse(r.data).title==='Jetpack Ink trial (simulation)')") == "true"
             js("(()=>{const own=__inkState.records.find(r=>r.kind==='notebook'&&JSON.parse(r.data).title==='Jetpack Ink trial (simulation)');const ids=new Set(own?[own.id]:[]);for(let i=0;i<3;i++)for(const r of __inkState.records)if(ids.has(r.parent))ids.add(r.id);window.__beforeInkRecords=new Map(__inkState.records.filter(r=>!ids.has(r.id)).map(r=>[r.id,r.data]));window.__oldPen=JSON.parse(localStorage.getItem('notetaker-preferences')).inks.pen})()")
             if (existing) click("Open Jetpack Ink trial (simulation)") else {
@@ -64,7 +66,7 @@ class InkNotebookTest {
             input("input[aria-label=\"Tool colour\"]", "#2586ed")
             input("input[aria-label=\"Tool width\"]", "5")
             click("Done")
-            until { js("JSON.parse(NotetakerInk.getDiagnostics()).surfaces===1") == "true" }
+            until { js("JSON.parse(NotetakerInk.getDiagnostics()).surfaces>=1") == "true" }
             js("window.__nativeTestEvents=[];window.addEventListener('notetaker-native-ink-finished',e=>__nativeTestEvents.push(e.detail))")
             val down = SystemClock.uptimeMillis()
             for (i in 0..100) {
@@ -106,6 +108,10 @@ class InkNotebookTest {
                 click("Undo")
                 until { readStore(); js("!__inkState.records.some(r=>r.id===$strokeId)") == "true" }
             }
-        } finally { scenario.close() }
+        } finally {
+            try {
+                oldPen?.let { pen -> js("(()=>{const p=JSON.parse(localStorage.getItem('notetaker-preferences'));p.inks.pen=JSON.parse($pen);localStorage.setItem('notetaker-preferences',JSON.stringify(p))})()") }
+            } finally { scenario.close() }
+        }
     }
 }

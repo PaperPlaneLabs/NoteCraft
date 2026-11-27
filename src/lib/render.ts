@@ -1,6 +1,8 @@
 import { getStroke } from 'perfect-freehand';
+import { drawGlitter, glitterParticles, type GlitterParticle } from './glitter';
 import { type Page, type Stroke, type PageObject } from './model';
 import { drawPaper } from './paper';
+import { SMILEYS, SMILEY_FACE, SMILEY_OUTLINE } from './smileys';
 import { pageDimensions } from './templates';
 export { drawPaper } from './paper';
 
@@ -24,17 +26,23 @@ export function drawBackground(ctx: CanvasRenderingContext2D, image: HTMLImageEl
   ctx.drawImage(image, (width - image.naturalWidth * scale) / 2, (height - image.naturalHeight * scale) / 2, image.naturalWidth * scale, image.naturalHeight * scale);
   ctx.restore();
 }
-export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, complete = true) {
+export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, complete = true, sparkle?: { particles: GlitterParticle[]; phase: number }) {
   if (!stroke.points.length) return;
   ctx.save(); ctx.fillStyle = stroke.color; ctx.strokeStyle = stroke.color;
   ctx.globalAlpha = stroke.opacity ?? (stroke.tool === 'highlighter' ? .3 : 1);
   ctx.lineWidth = stroke.size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const glitter = stroke.glitter || stroke.nib === 'glitter';
+  const particles = sparkle?.particles ?? (glitter ? glitterParticles(stroke) : []);
+  const fill = (rule: CanvasFillRule = 'nonzero') => {
+    if (!sparkle) ctx.fill(rule);
+    if (glitter) { ctx.save(); ctx.clip(rule); drawGlitter(ctx, particles, stroke.color, sparkle?.phase); ctx.restore(); }
+  };
   if (stroke.inkGeometry) {
     ctx.beginPath();
     for (const polygon of stroke.inkGeometry) for (const ring of polygon) {
       ring.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
     }
-    ctx.fill('evenodd'); ctx.restore(); return;
+    fill('evenodd'); ctx.restore(); return;
   }
   if (['line', 'rectangle', 'ellipse', 'triangle', 'arrow'].includes(stroke.tool)) {
     const a = stroke.points[0], b = stroke.points[stroke.points.length - 1];
@@ -49,14 +57,17 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, comple
       const angle = Math.atan2(b[1] - a[1], b[0] - a[0]), length = Math.max(14, stroke.size * 4);
       ctx.beginPath(); ctx.moveTo(b[0] - length * Math.cos(angle - .5), b[1] - length * Math.sin(angle - .5)); ctx.lineTo(b[0], b[1]); ctx.lineTo(b[0] - length * Math.cos(angle + .5), b[1] - length * Math.sin(angle + .5)); ctx.stroke();
     }
+
   } else if (stroke.nib === 'calligraphy') {
-    // A fixed diagonal nib creates broad downstrokes and thin cross-strokes.
-    if (stroke.points.length === 1) { const p = stroke.points[0]; ctx.beginPath(); ctx.ellipse(p[0], p[1], stroke.size * .6, stroke.size * .15, -Math.PI / 4, 0, Math.PI * 2); ctx.fill(); }
+    // Build one envelope so glitter clipping stays linear in points + particles.
+    ctx.beginPath();
+    if (stroke.points.length === 1) { const p = stroke.points[0]; ctx.ellipse(p[0], p[1], stroke.size * .6, stroke.size * .15, -Math.PI / 4, 0, Math.PI * 2); ctx.closePath(); }
     for (let i = 0; i < stroke.points.length; i++) {
       const a = stroke.points[Math.max(0, i - 1)], b = stroke.points[i];
       const wa = stroke.size * (stroke.pressure ? .25 + a[2] * .75 : .7) / 2, wb = stroke.size * (stroke.pressure ? .25 + b[2] * .75 : .7) / 2;
-      ctx.beginPath(); ctx.moveTo(a[0] - wa, a[1] + wa); ctx.lineTo(a[0] + wa, a[1] - wa); ctx.lineTo(b[0] + wb, b[1] - wb); ctx.lineTo(b[0] - wb, b[1] + wb); ctx.closePath(); ctx.fill();
+      ctx.moveTo(a[0] - wa, a[1] + wa); ctx.lineTo(a[0] + wa, a[1] - wa); ctx.lineTo(b[0] + wb, b[1] - wb); ctx.lineTo(b[0] - wb, b[1] + wb); ctx.closePath();
     }
+    fill();
   } else {
     const outline = getStroke(stroke.points, {
       size: stroke.size, thinning: stroke.constantWidth || stroke.tool === 'highlighter' ? 0 : stroke.tool === 'brush' ? .85 : .45,
@@ -71,7 +82,7 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, comple
         const point = outline[i], next = outline[(i + 1) % outline.length];
         ctx.quadraticCurveTo(point[0], point[1], (point[0] + next[0]) / 2, (point[1] + next[1]) / 2);
       }
-      ctx.closePath(); ctx.fill();
+      ctx.closePath(); fill();
     }
   }
   ctx.restore();
@@ -121,7 +132,14 @@ export function drawObject(ctx: CanvasRenderingContext2D, o: PageObject, image?:
     for (let x = 0; x < o.width; x += 12) { ctx.moveTo(x, 0); ctx.lineTo(Math.min(o.width, x + o.height), o.height); } ctx.stroke();
   } else {
     ctx.scale(o.width / 24, o.height / 24); ctx.lineWidth = 1.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = o.color; ctx.fillStyle = o.color + '25';
-    const path = new Path2D(stickerPaths[o.sticker]); if (o.sticker !== 'check') ctx.fill(path); ctx.stroke(path);
+    const smiley = SMILEYS.find(face => face.id === o.sticker);
+    if (smiley) {
+      const face = new Path2D(SMILEY_FACE);
+      ctx.fillStyle = o.color; ctx.strokeStyle = SMILEY_OUTLINE;
+      ctx.fill(face); ctx.stroke(face); ctx.stroke(new Path2D(smiley.path));
+    } else {
+      const path = new Path2D(stickerPaths[o.sticker]); if (o.sticker !== 'check') ctx.fill(path); ctx.stroke(path);
+    }
   }
   ctx.restore();
 }

@@ -67,10 +67,13 @@ rust {
 }
 
 dependencies {
-    implementation("androidx.ink:ink-authoring:1.0.0")
-    implementation("androidx.ink:ink-brush:1.0.0")
-    implementation("androidx.ink:ink-geometry:1.0.0")
-    implementation("androidx.ink:ink-strokes:1.0.0")
+    // 1.0.0 leaks graphics resources when the visible ink surface is resized.
+    // Keep Ink modules aligned; 1.1 includes the upstream render-helper cleanup fix.
+    val inkVersion = "1.1.0-alpha11"
+    implementation("androidx.ink:ink-authoring:$inkVersion")
+    implementation("androidx.ink:ink-brush:$inkVersion")
+    implementation("androidx.ink:ink-geometry:$inkVersion")
+    implementation("androidx.ink:ink-strokes:$inkVersion")
     implementation("androidx.input:input-motionprediction:1.0.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")

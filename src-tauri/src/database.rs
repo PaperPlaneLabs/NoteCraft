@@ -54,6 +54,22 @@ fn validate_record(kind: &str, data: &Value) -> Result<()> {
                 && boolean("favorite")
                 && boolean("deleted")
                 && finite("updated")
+                && data.get("sections").is_none_or(|sections| {
+                    sections.as_array().is_some_and(|sections| {
+                        let mut ids = std::collections::HashSet::new();
+                        sections.iter().all(|section| {
+                            section["id"]
+                                .as_str()
+                                .is_some_and(|id| !id.is_empty() && ids.insert(id))
+                                && section["name"].as_str().is_some_and(|name| {
+                                    !name.trim().is_empty() && name.encode_utf16().count() <= 80
+                                })
+                                && section["pageCount"]
+                                    .as_u64()
+                                    .is_some_and(|count| count <= 9_007_199_254_740_991)
+                        })
+                    })
+                })
         }
         "page" => {
             color("color")
@@ -82,6 +98,25 @@ fn validate_record(kind: &str, data: &Value) -> Result<()> {
                 && (data.get("lineColor").is_none() || color("lineColor"))
                 && optional_choice("backgroundFit", &["contain", "cover"])
                 && (data.get("backgroundAsset").is_none() || text("backgroundAsset"))
+                && data.get("bookmark").is_none_or(|name| {
+                    name.as_str()
+                        .is_some_and(|s| !s.trim().is_empty() && s.encode_utf16().count() <= 80)
+                })
+                && data.get("pdfText").is_none_or(|index| {
+                    text("backgroundAsset")
+                        && index.as_array().is_some_and(|lines| {
+                            lines.len() <= 3000
+                                && lines.iter().all(|line| {
+                                    line.get("text")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|s| s.encode_utf16().count() <= 2000)
+                                        && line
+                                            .get("y")
+                                            .and_then(Value::as_f64)
+                                            .is_some_and(|y| (0.0..=1.0).contains(&y))
+                                })
+                        })
+                })
         }
         "stroke" => {
             choice(
@@ -149,6 +184,12 @@ fn validate_record(kind: &str, data: &Value) -> Result<()> {
                                     "flower",
                                     "smile",
                                     "bookmark",
+                                    "smiley-happy",
+                                    "smiley-laughing",
+                                    "smiley-winking",
+                                    "smiley-surprised",
+                                    "smiley-sad",
+                                    "smiley-cool",
                                 ],
                             )
                     }
@@ -624,6 +665,64 @@ mod tests {
             assets: vec![],
             folders: None,
         }
+    }
+    #[test]
+    fn validates_smileys_as_sticker_objects() {
+        let mut object = json!({
+            "id": "face", "kind": "sticker", "x": 0, "y": 0,
+            "width": 64, "height": 64, "color": "#ffce58"
+        });
+        for face in [
+            "smiley-happy",
+            "smiley-laughing",
+            "smiley-winking",
+            "smiley-surprised",
+            "smiley-sad",
+            "smiley-cool",
+        ] {
+            object["sticker"] = json!(face);
+            assert!(validate_record("object", &object).is_ok(), "{face}");
+        }
+        object["sticker"] = json!("unknown");
+        assert!(validate_record("object", &object).is_err());
+    }
+    #[test]
+    fn stores_page_bookmark_and_pdf_index_through_library_migration() {
+        let root = root();
+        let mut source = library();
+        let page = &mut source["notebooks"][0]["pages"][0];
+        page["bookmark"] = json!("Week 3");
+        page["pdfText"] = json!([{"text": "Calibration checkpoint", "y": 0.72}]);
+        let mut store = Store::open(&root).unwrap();
+        store.apply(migration_batch(source).unwrap()).unwrap();
+        let saved = store.read().unwrap();
+        let row = saved.records.iter().find(|row| row.kind == "page").unwrap();
+        let page: Value = serde_json::from_str(&row.data).unwrap();
+        assert_eq!(page["bookmark"], "Week 3");
+        assert_eq!(page["pdfText"][0]["y"], 0.72);
+        assert_eq!(page["pdfText"][0]["text"], "Calibration checkpoint");
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn stores_optional_sections_in_the_notebook_record() {
+        let root = root();
+        let mut source = library();
+        let sections = json!([
+            {"id": "lectures", "name": "Lectures", "pageCount": 1},
+            {"id": "practice", "name": "Practice", "pageCount": 0}
+        ]);
+        source["notebooks"][0]["sections"] = sections.clone();
+        let mut store = Store::open(&root).unwrap();
+        store.apply(migration_batch(source).unwrap()).unwrap();
+        let saved = store.read().unwrap();
+        let row = saved.records.iter().find(|r| r.kind == "notebook").unwrap();
+        let mut notebook: Value = serde_json::from_str(&row.data).unwrap();
+        assert_eq!(notebook["sections"], sections);
+        notebook["sections"][1]["id"] = json!("lectures");
+        assert!(validate_record("notebook", &notebook).is_err());
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn migrates_once_preserves_original_and_deduplicates_assets() {

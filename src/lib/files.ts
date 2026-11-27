@@ -102,7 +102,28 @@ export async function importPdf(file: File, progress: (message: string) => void)
       const canvas = document.createElement('canvas'); canvas.width = PAGE_WIDTH * 1.5; canvas.height = PAGE_HEIGHT * 1.5;
       const ctx = canvas.getContext('2d')!; ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(raw, (canvas.width - raw.width) / 2, (canvas.height - raw.height) / 2);
-      notebook.pages.push({ ...createPage('blank'), background: canvas.toDataURL('image/jpeg', .92) });
+      const pdfText: NonNullable<Notebook['pages'][number]['pdfText']>[number][] = [];
+      const content = await source.getTextContent();
+      let line = '', baseline = 0;
+      const addLine = () => {
+        if (line.trim()) {
+          const y = Math.min(1, Math.max(0, ((canvas.height - raw.height) / 2 + baseline) / canvas.height));
+          pdfText.push({ text: line.trim().slice(0, 2000), y });
+        }
+        line = '';
+      };
+      for (const item of content.items) {
+        if (!('str' in item)) continue;
+        const [, y] = fitted.convertToViewportPoint(item.transform[4], item.transform[5]);
+        if (!Number.isFinite(y)) continue;
+        if (line && Math.abs(y - baseline) > Math.max(3, item.height * fit / 2)) addLine();
+        if (pdfText.length >= 3000) break;
+        if (!line) baseline = y;
+        line += item.str;
+        if (item.hasEOL) addLine();
+      }
+      if (pdfText.length < 3000) addLine();
+      notebook.pages.push({ ...createPage('blank'), background: canvas.toDataURL('image/jpeg', .92), ...(pdfText.length ? { pdfText } : {}) });
       source.cleanup(); raw.width = 0; canvas.width = 0;
     }
     return notebook;

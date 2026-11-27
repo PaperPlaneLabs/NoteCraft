@@ -91,35 +91,35 @@
 </Modal>
 
 <style>
-  .calibration-intro{font-size:13px;color:var(--secondary);line-height:1.7;margin-bottom:22px}
+  .calibration-intro{font-size:14px;color:var(--secondary);line-height:1.7;margin-bottom:22px}
   .calibration-layout{display:grid;grid-template-columns:222px minmax(0,1fr);gap:28px}
-  h3{font-size:14px;font-weight:600;margin:0;color:var(--ink)}
+  h3{font-size:15px;font-weight:600;margin:0;color:var(--ink)}
   .calibration-control-heading{display:flex;align-items:center;gap:9px;color:var(--blue);margin-bottom:12px}
-  .calibration-help{font-size:11px;line-height:1.8;color:var(--secondary)}
+  .calibration-help{font-size:12px;line-height:1.8;color:var(--secondary)}
   .calibration-help strong{color:var(--ink);font-weight:500}
   .offset-axis{margin-top:22px}
-  .offset-axis label{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:500;margin-bottom:9px;color:var(--ink)}
-  .offset-axis label span{font-size:11px;font-weight:400;color:var(--secondary)}
+  .offset-axis label{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:500;margin-bottom:9px;color:var(--ink)}
+  .offset-axis label span{font-size:12px;font-weight:400;color:var(--secondary)}
   .offset-stepper{display:flex;align-items:center;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--panel)}
   .offset-stepper button{width:48px;min-height:46px;flex-shrink:0;font-size:23px;color:var(--blue)}
   .offset-stepper button:hover:not(:disabled){background:var(--hover)}
-  .offset-stepper input{width:100%;min-width:0;min-height:46px;background:transparent;border:0;border-inline:1px solid var(--border);text-align:center;font-size:15px;color:var(--ink);padding:0 4px}
+  .offset-stepper input{width:100%;min-width:0;min-height:46px;background:transparent;border:0;border-inline:1px solid var(--border);text-align:center;font-size:16px;color:var(--ink);padding:0 4px}
   .reset-offset{padding-left:0;margin-top:9px;margin-bottom:8px}
-  .calibration-status{display:flex;align-items:baseline;gap:8px;border-top:1px solid var(--border);margin-top:18px;padding-top:14px;font-size:11px;line-height:1.7;color:var(--secondary)}
+  .calibration-status{display:flex;align-items:baseline;gap:8px;border-top:1px solid var(--border);margin-top:18px;padding-top:14px;font-size:12px;line-height:1.7;color:var(--secondary)}
   .calibration-pad-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;min-height:38px}
   .calibration-comparison{display:flex;gap:3px;padding:3px;border:1px solid var(--border);border-radius:10px;background:var(--workspace)}
-  .calibration-comparison button{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:7px;font-size:11px;color:var(--secondary)}
+  .calibration-comparison button{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:7px;font-size:12px;color:var(--secondary)}
   .calibration-comparison button.chosen{background:var(--panel);color:var(--ink);box-shadow:0 1px 4px #0000000c}
   .ink-sample{width:7px;height:7px;border-radius:50%;background:#2586ed}
   .ink-sample.original{background:#697586}
   .calibration-pad{position:relative;width:100%;aspect-ratio:820/580;border:1px solid #d5dce5;border-radius:12px;overflow:hidden;background:#fffefb;isolation:isolate}
   .calibration-pad :global(.ink-canvas){position:absolute;inset:0;display:block;width:100%;height:100%}
   .calibration-targets{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;stroke:#8497ac;stroke-width:1.2;opacity:.65}
-  .calibration-pad-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 8px;color:var(--secondary);font-size:10px}
+  .calibration-pad-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 8px;color:var(--secondary);font-size:12px}
   .calibration-pad-footer>div{display:flex}
-  .calibration-pad-footer .text-button{font-size:11px;padding-inline:8px;min-height:40px}
+  .calibration-pad-footer .text-button{font-size:12px;padding-inline:8px;min-height:40px}
   .calibration-footer{display:flex;align-items:center;justify-content:space-between;gap:28px;margin-top:24px;border-top:1px solid var(--border);padding-top:18px}
-  .calibration-footer>p{font-size:10px;line-height:1.8;color:var(--secondary);max-width:480px}
+  .calibration-footer>p{font-size:12px;line-height:1.8;color:var(--secondary);max-width:480px}
   .calibration-footer>div{display:flex;gap:10px}
   @media(max-width:720px){
     .calibration-layout{grid-template-columns:1fr;gap:20px}

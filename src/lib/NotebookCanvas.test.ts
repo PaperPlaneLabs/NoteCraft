@@ -14,6 +14,45 @@ beforeAll(() => {
 });
 afterEach(cleanup);
 
+it.each([[200, 'pen'], [800, 'line']])('commits a pen gesture released at %d ms as %s', async (releaseTime, tool) => {
+  const page = createPage('blank'), onchange = vi.fn();
+  render(NotebookCanvas, props(page, onchange));
+  const canvas = screen.getByTestId('ink-canvas');
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 820, 1160);
+  const pointer = (type: string, x: number, y: number, time: number) => {
+    const event = new PointerEvent(type, { clientX: x, clientY: y, pointerType: 'mouse', pointerId: 9, bubbles: true });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    return fireEvent(canvas, event);
+  };
+  await pointer('pointerdown', 20, 30, 0);
+  await pointer('pointermove', 60, 32, 50);
+  await pointer('pointermove', 100, 30, 100);
+  await pointer('pointerup', 100, 30, releaseTime);
+  expect(onchange.mock.calls[0][0].strokes[0]).toMatchObject({ tool });
+});
+
+it.each(['pointerup', 'pointercancel'])('commits or cancels a colour sweep on %s without adding ink', async end => {
+  const page = createPage('blank'), onchange = vi.fn();
+  page.strokes = [
+    { id: 'pen', tool: 'pen', color: '#2586ed', size: 4, pressure: false, points: [[150, 80, .5], [150, 120, .5]] },
+    { id: 'highlight', tool: 'highlighter', color: '#ffca45', size: 24, opacity: .3, pressure: false, points: [[150, 80, .5], [150, 120, .5]] },
+  ];
+  render(NotebookCanvas, { ...props(page, onchange), tool: 'recolor', recolorTarget: 'highlighter' });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  await waitFor(() => expect(canvas.width).toBe(1640));
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 820, height: 1160 } as DOMRect);
+  await fireEvent.pointerDown(canvas, { pointerType: 'pen', pointerId: 3, buttons: 1, pressure: .5, clientX: 50, clientY: 100 });
+  await fireEvent.pointerMove(canvas, { pointerType: 'pen', pointerId: 3, buttons: 1, pressure: .5, clientX: 250, clientY: 100 });
+  expect(onchange).not.toHaveBeenCalled();
+  await fireEvent(canvas, new PointerEvent(end, { pointerType: 'pen', pointerId: 3, bubbles: true }));
+  if (end === 'pointercancel') expect(onchange).not.toHaveBeenCalled();
+  else {
+    expect(onchange).toHaveBeenCalledTimes(1);
+    expect(onchange.mock.calls[0][0].strokes).toEqual([page.strokes[0], { ...page.strokes[1], color: '#293444' }]);
+  }
+  expect(page.strokes[1].color).toBe('#ffca45');
+});
+
 function props(page: Page, onchange = vi.fn()) {
   return {
     page, tool: 'pen' as const,
@@ -98,6 +137,89 @@ it('bounds backing buffers at maximum zoom and handles page size changes', async
     expect(canvas.width).toBe(1640);
     expect(canvas.height).toBe(1640);
   });
+});
+
+it('keeps the existing bitmap through continuous zoom and sharpens only after it settles', async () => {
+  const view = render(NotebookCanvas, { ...props(createPage('blank')), zoom: 1 });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  await waitFor(() => expect(canvas.width).toBe(1640));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    for (const zoom of [1.1, 1.2, 1.3]) {
+      await view.rerender({ zoom });
+      await vi.advanceTimersByTimeAsync(60);
+      expect(canvas.width).toBe(1640);
+    }
+    await vi.advanceTimersByTimeAsync(59);
+    expect(canvas.width).toBe(1640);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(canvas.width).toBe(2132);
+    expect(canvas.height).toBe(3016);
+  } finally { vi.useRealTimers(); }
+});
+
+it('moves the pinch anchor with both fingers without also scrolling the page independently', async () => {
+  const onzoom = vi.fn(), onpan = vi.fn();
+  render(NotebookCanvas, { ...props(createPage('blank')), onzoom, onpan });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  await waitFor(() => expect(canvas.width).toBe(1640));
+  await fireEvent.pointerDown(canvas, { pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 });
+  await fireEvent.pointerDown(canvas, { pointerType: 'touch', pointerId: 2, clientX: 200, clientY: 100 });
+  await fireEvent.pointerMove(canvas, { pointerType: 'touch', pointerId: 2, clientX: 220, clientY: 100 });
+  expect(onzoom).toHaveBeenLastCalledWith(1.2, [160, 100], [10, 0]);
+  expect(onpan).not.toHaveBeenCalled();
+});
+
+it.each(['canvas', 'native'])('keeps a palm-first gesture from interfering with %s pen input', async path => {
+  const onzoom = vi.fn(), onpan = vi.fn(), onchange = vi.fn();
+  render(NotebookCanvas, { ...props(createPage('blank'), onchange), onzoom, onpan });
+  const canvas = screen.getByTestId('ink-canvas') as HTMLCanvasElement;
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 820, 1160);
+  const palm = { pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 };
+  const pen = { pointerType: 'pen', pointerId: 2, button: 0, buttons: 1, pressure: .5, clientX: 140, clientY: 140 };
+  const finger = { pointerType: 'touch', pointerId: 3, clientX: 200, clientY: 100 };
+  const fresh = { ...finger, pointerId: 4 };
+  await fireEvent.pointerDown(canvas, palm);
+  if (path === 'native') await fireEvent(window, new Event('notetaker-native-ink-started'));
+  else await fireEvent.pointerDown(canvas, pen);
+
+  await fireEvent.pointerMove(canvas, { ...palm, clientX: 120 });
+  await fireEvent.pointerDown(canvas, finger);
+  await fireEvent.pointerMove(canvas, { ...finger, clientX: 220 });
+  if (path === 'native') await fireEvent(window, new Event('notetaker-native-ink-contact-ended'));
+  else {
+    await fireEvent.pointerMove(canvas, { ...pen, clientX: 155 });
+    await fireEvent.pointerUp(canvas, { ...pen, buttons: 0 });
+    expect(onchange).toHaveBeenCalledOnce();
+    expect(onchange.mock.calls[0][0].strokes[0].points).toHaveLength(2);
+  }
+
+  await fireEvent.pointerMove(canvas, { ...palm, clientX: 130 });
+  await fireEvent.pointerMove(canvas, { ...finger, clientX: 230 });
+  expect(onpan).not.toHaveBeenCalled();
+  expect(onzoom).not.toHaveBeenCalled();
+  await fireEvent.pointerDown(canvas, fresh);
+  await fireEvent.pointerMove(canvas, { ...fresh, clientX: 220 });
+  expect(onpan).toHaveBeenCalledWith(20, 0);
+  expect(onzoom).not.toHaveBeenCalled();
+  await fireEvent.pointerUp(canvas, palm);
+  await fireEvent.pointerUp(canvas, finger);
+  await fireEvent.pointerDown(canvas, palm);
+  await fireEvent.pointerMove(canvas, { ...fresh, clientX: 240 });
+  expect(onzoom).toHaveBeenCalledOnce();
+});
+
+it('allows intentional panning while the stylus hovers', async () => {
+  const onpan = vi.fn();
+  render(NotebookCanvas, { ...props(createPage('blank')), onpan });
+  const canvas = screen.getByTestId('ink-canvas');
+  const pen = { pointerType: 'pen', pointerId: 2, buttons: 0 };
+  const touch = { pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 100 };
+  await fireEvent.pointerOver(canvas, pen);
+  await fireEvent.pointerDown(canvas, touch);
+  await fireEvent.pointerMove(canvas, { ...pen, clientX: 130 });
+  await fireEvent.pointerMove(canvas, { ...touch, clientX: 125 });
+  expect(onpan).toHaveBeenCalledWith(25, 0);
 });
 
 it.each([.5, 1, 2])('keeps the stylus correction fixed on screen at zoom %s, including coalesced samples', async zoom => {

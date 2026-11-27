@@ -1,6 +1,8 @@
 package app.notetaker.tablet
 
 import android.os.Bundle
+import android.net.Uri
+import java.util.concurrent.ConcurrentLinkedQueue
 import androidx.activity.enableEdgeToEdge
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -15,6 +17,7 @@ import android.util.Log
 class MainActivity : TauriActivity() {
   private var stylusWebView: WebView? = null
   private var inkController: InkController? = null
+  private val incomingPdfs = ConcurrentLinkedQueue<Uri>()
   private var penReceiverRegistered = false
   private val penReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -71,5 +74,21 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    receivePdf(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    receivePdf(intent)
+  }
+
+  internal fun takePdfUri(): Uri? = incomingPdfs.poll()
+
+  private fun receivePdf(incoming: Intent?) {
+    if (incoming?.action != Intent.ACTION_VIEW || incoming.type?.let { it != "application/pdf" } == true) return
+    val uri = incoming.data ?: return
+    if (uri.scheme != "content") return
+    incomingPdfs.offer(uri)
+    stylusWebView?.evaluateJavascript("window.dispatchEvent(new Event('notetaker-open-pdf'))", null)
   }
 }

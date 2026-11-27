@@ -1,10 +1,14 @@
 <script lang="ts">
   let { name, size = 22, stroke = 1.7 }: { name: string; size?: number; stroke?: number } = $props();
   const paths: Record<string, string> = {
+    recolor: 'M4 4h12v6H4Z M16 7h4v7h-8v7 M3 3v8',
+    glitter: 'm12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z',
     brush: 'm15 3 6 4-9 10-4-4Z M8 13c-5-1-6 3-5 8 5 1 9-1 9-4',
     laser: 'm13 2-9 12h7l-1 8 10-13h-7Z',
     sticky: 'M4 3h16v12l-5 6H4Z M15 21v-6h5',
     sticker: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M8 9h.01 M16 9h.01 M7 14c2 5 8 5 10 0',
+    smiley: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M8 9h.01 M15 9h2 M7 14c2 5 8 5 10 0',
+    bookmark: 'M6 3h12v18l-6-4-6 4Z',
     table: 'M3 4h18v16H3Z M3 9h18 M3 14h18 M10 9v11 M16 9v11',
     tape: 'm5 5 3 2 3-2 3 2 3-2 2 14-3-2-3 2-3-2-3 2Z',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
@@ -47,6 +51,8 @@
     cloud: 'M6 18a5 5 0 0 1-1-10 7 7 0 0 1 13 0 5 5 0 0 1 0 10Z M9 13l2 2 4-4',
     settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z',
     expand: 'M8 3H3v5 M16 3h5v5 M3 16v5h5 M21 16v5h-5',
+    lock: 'M5 10h14v11H5Z M8 10V6a4 4 0 0 1 8 0v4 M12 14v3',
+    unlock: 'M5 10h14v11H5Z M8 10V6a4 4 0 0 1 8 0 M12 14v3',
     image: 'M3 3h18v18H3Z m0 13 5-5 6 6 3-3 4 4 M15 7h.01',
     palette: 'M12 3C1 3 0 21 11 21c3 0 1-4 4-4h3c7-2 3-14-6-14 M7 9h.01 M12 6h.01 M17 9h.01 M7 14h.01',
     leaf: 'M20 3C4 2 1 9 5 16s15 6 15-13Z M3 22 16 8 M9 16v-6 M9 16h6',

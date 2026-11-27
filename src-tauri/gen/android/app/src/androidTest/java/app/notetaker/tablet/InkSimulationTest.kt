@@ -215,6 +215,50 @@ class InkSimulationTest {
         assertEquals("5", script("new Set(saved.map(s=>s.token)).size"))
         assertEquals(5, JSONObject(diagnostics()).getInt("completed"))
     }
+    @Test fun viewportResizeReleasesGraphicsMemory() {
+        fun memory(): android.os.Debug.MemoryInfo = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
+        event(MotionEvent.ACTION_DOWN, 160f, 240f)
+        event(MotionEvent.ACTION_MOVE, 180f, 260f)
+        event(MotionEvent.ACTION_UP, 200f, 270f, 0f)
+        await { script("saved.length") == "1" && JSONObject(diagnostics()).getInt("pending") == 0 }
+        lateinit var inkView: androidx.ink.authoring.InProgressStrokesView
+        instrumentation.runOnMainSync {
+            fun find(view: android.view.View): androidx.ink.authoring.InProgressStrokesView? {
+                if (view is androidx.ink.authoring.InProgressStrokesView) return view
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+                return null
+            }
+            inkView = find(activity.window.decorView)!!
+            assertEquals(activity.webView.width, inkView.width)
+            assertEquals(activity.webView.height, inkView.height)
+        }
+        val viewportWidth = inkView.width
+        val viewportHeight = inkView.height
+        val before = memory()
+        val samples = JSONArray()
+        var growth = 0
+        // Scrolling changes the clipped surface height without changing pages or strokes.
+        // 1.0.0 retains old front buffers and can consume GB even while the pen is idle.
+        for (i in 1..100) {
+            script("testConfig.surfaces[0].clip.bottom=testConfig.surfaces[0].rect.bottom-${i % 2 * 10};NotetakerInk.configure(JSON.stringify(testConfig))")
+            Thread.sleep(50)
+            assertEquals("Page clipping must not resize the native buffers", viewportWidth, inkView.width)
+            assertEquals("Page clipping must not resize the native buffers", viewportHeight, inkView.height)
+            if (i % 10 == 0) {
+                val current = memory()
+                growth = current.totalPss - before.totalPss
+                samples.put(JSONObject().put("resizes", i).put("pssKb", current.totalPss)
+                    .put("graphicsKb", current.getMemoryStat("summary.graphics").toInt()))
+                File(activity.getExternalFilesDir(null), "ink-resize-memory.json").writeText(samples.toString(2))
+                if (growth >= 128 * 1024) break
+            }
+        }
+        assertTrue("Viewport changes must release old graphics buffers: $samples", growth < 128 * 1024)
+        event(MotionEvent.ACTION_DOWN, 160f, 240f)
+        event(MotionEvent.ACTION_MOVE, 180f, 260f)
+        event(MotionEvent.ACTION_UP, 200f, 270f, 0f)
+        await { script("saved.length") == "2" && JSONObject(diagnostics()).getInt("pending") == 0 }
+    }
     @Test fun fingerToolbarAndDisabledModeRemainInWebView() {
         assertFalse(event(MotionEvent.ACTION_DOWN, 120f, 180f, tool = MotionEvent.TOOL_TYPE_FINGER))
         assertFalse(event(MotionEvent.ACTION_DOWN, 120f, 40f))

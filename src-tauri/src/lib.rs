@@ -1,8 +1,8 @@
+#[cfg(target_os = "android")]
 use serde_json::Value;
-use std::{
-    fs,
-    sync::{Arc, Mutex},
-};
+#[cfg(target_os = "android")]
+use std::fs;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 mod database;
 
@@ -11,6 +11,64 @@ struct LibraryStore(Arc<Mutex<Option<database::Store>>>);
 
 #[cfg(target_os = "android")]
 struct AndroidExport(tauri::plugin::PluginHandle<tauri::Wry>);
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn set_keep_screen_on(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let handle = app.state::<AndroidExport>().0.clone();
+    handle
+        .run_mobile_plugin_async::<Value>(
+            "setKeepScreenOn",
+            serde_json::json!({ "enabled": enabled }),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn take_android_pdf(app: tauri::AppHandle) -> Result<tauri::ipc::Response, String> {
+    #[cfg(target_os = "android")]
+    {
+        let directory = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| e.to_string())?
+            .join("notetaker-pdf-imports");
+        let handle = app.state::<AndroidExport>().0.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let info: Value = handle
+                .run_mobile_plugin("takePdf", ())
+                .map_err(|e| e.to_string())?;
+            let Some(file) = info["file"].as_str() else {
+                return Ok(tauri::ipc::Response::new(Vec::<u8>::new()));
+            };
+            if !file.starts_with("incoming-")
+                || file.contains(['/', '\\'])
+                || !file.ends_with(".pdf")
+            {
+                return Err("Invalid staged PDF filename".into());
+            }
+            let path = directory.join(file);
+            let result = fs::read(&path);
+            let _ = fs::remove_file(&path);
+            let mut bytes = result.map_err(|e| e.to_string())?;
+            let name = info["name"].as_str().unwrap_or("Document.pdf").as_bytes();
+            let mut response = Vec::with_capacity(4 + name.len() + bytes.len());
+            response.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            response.extend_from_slice(name);
+            response.append(&mut bytes);
+            Ok(tauri::ipc::Response::new(response))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(tauri::ipc::Response::new(Vec::<u8>::new()))
+    }
+}
 
 #[tauri::command]
 async fn share_export(
@@ -115,7 +173,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             load_library,
             apply_library_changes,
-            share_export
+            share_export,
+            take_android_pdf,
+            #[cfg(target_os = "android")]
+            set_keep_screen_on
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

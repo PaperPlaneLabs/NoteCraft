@@ -81,8 +81,71 @@ it('keeps each notebook position separate and follows a saved page ID when page 
   cleanup(); viewport = open(second);
   await waitFor(() => expect(loadNotebookPosition(second.id)).not.toBeNull());
   expect(viewport.scrollTop).toBe(0);
-  expect(screen.getByRole('button', { name: 'Zoom options' }).textContent).toContain('Fit width');
+  expect(screen.getByRole('button', { name: 'Zoom options' }).title).toBe('Fit width');
   expect(loadNotebookPosition(first.id)?.pageId).toBe(first.pages[2].id);
+});
+
+it('locks magnification across gestures, shortcuts and reopening while allowing panning', async () => {
+  const notebook = createNotebook('Locked zoom', '#719c89', 'blank');
+  const originalUpdated = notebook.updated;
+  const viewport = open(notebook);
+  await waitFor(() => expect(loadNotebookPosition(notebook.id)).not.toBeNull());
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
+  await fireEvent.click(screen.getByRole('button', { name: '150%' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Lock zoom' }));
+  expect(screen.getByRole('button', { name: 'Unlock zoom' }).getAttribute('aria-pressed')).toBe('true');
+  expect((screen.getByRole('button', { name: 'Zoom in' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Zoom out' }) as HTMLButtonElement).disabled).toBe(true);
+
+  const pan = vi.spyOn(viewport, 'scrollBy');
+  const canvas = screen.getByTestId('ink-canvas');
+  await fireEvent.pointerDown(canvas, { pointerType: 'touch', pointerId: 1, clientX: 100, clientY: 200 });
+  await fireEvent.pointerDown(canvas, { pointerType: 'touch', pointerId: 2, clientX: 200, clientY: 200 });
+  await fireEvent.pointerMove(canvas, { pointerType: 'touch', pointerId: 2, clientX: 240, clientY: 220 });
+  expect(pan).toHaveBeenLastCalledWith(-20, -10);
+  await fireEvent.pointerUp(canvas, { pointerType: 'touch', pointerId: 1 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'touch', pointerId: 2 });
+  await fireEvent.wheel(viewport, { ctrlKey: true, deltaY: -500, clientX: 400, clientY: 300 });
+  for (const key of ['+', '-', '0']) await fireEvent.keyDown(viewport, { ctrlKey: true, key });
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
+  expect((screen.getByRole('button', { name: 'Fit width' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('slider', { name: 'Zoom percentage' }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole('spinbutton', { name: 'Custom zoom percentage' }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: '200%' }) as HTMLButtonElement).disabled).toBe(true);
+  await fireEvent(window, new Event('pagehide'));
+  expect(loadNotebookPosition(notebook.id)).toMatchObject({ zoom: 1.5, zoomMode: 'custom', zoomLocked: true });
+  expect((document.querySelector('.notebook-page') as HTMLElement).style.width).toBe('1230px');
+  cleanup();
+
+  open(notebook);
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
+  await screen.findByRole('button', { name: 'Unlock zoom' });
+  expect(screen.getByRole('button', { name: 'Zoom options' }).textContent).toContain('150%');
+  await fireEvent.click(screen.getByRole('button', { name: 'Unlock zoom' }));
+  await fireEvent.click(screen.getByRole('button', { name: '200%' }));
+  expect(screen.getByRole('button', { name: 'Zoom options' }).textContent).toContain('200%');
+  await fireEvent(window, new Event('pagehide'));
+  expect(loadNotebookPosition(notebook.id)?.zoomLocked).toBe(false);
+  expect(notebook.updated).toBe(originalUpdated);
+});
+
+it('freezes fitted zoom and keeps the lock local to its notebook', async () => {
+  const first = createNotebook('Freeze fit', '#719c89', 'blank');
+  open(first);
+  await waitFor(() => expect(loadNotebookPosition(first.id)).not.toBeNull());
+  const width = (document.querySelector('.notebook-page') as HTMLElement).style.width;
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Lock zoom' }));
+  expect(screen.getByRole('button', { name: 'Zoom options' }).title).toBe('Zoom locked');
+  expect((document.querySelector('.notebook-page') as HTMLElement).style.width).toBe(width);
+  await fireEvent(window, new Event('pagehide'));
+  expect(loadNotebookPosition(first.id)).toMatchObject({ zoomMode: 'custom', zoomLocked: true });
+  cleanup();
+  open(createNotebook('Separate view', '#719c89', 'blank'));
+  await fireEvent.click(screen.getByRole('button', { name: 'Zoom options' }));
+  await screen.findByRole('button', { name: 'Lock zoom' });
+  expect(screen.getByRole('button', { name: 'Zoom options' }).title).toBe('Fit width');
 });
 
 it('ignores corrupt view state and safely restores the nearest remaining page after deletion', async () => {

@@ -6,7 +6,7 @@ Status: accepted for future Android handwriting development, 3 November 2026.
 
 Use Jetpack Ink as the preferred live handwriting engine on Android. Extend the existing integration when adding Android inking capabilities. The user tested the installed build on the OnePlus Pad 3 (OPD2415, Android 16), reported that it “works very well,” and asked to retain Jetpack Ink for future work.
 
-The current implementation pins AndroidX Ink to 1.0.0. The installed tablet has native ink enabled. The UI label remains **Native ink (experimental)**, and fresh installations remain opt-in. This decision records the preferred architecture; it does not change an existing user's saved setting or claim validation on every device.
+The current implementation pins AndroidX Ink to 1.1.0-alpha11, following the graphics-memory investigation below. The installed tablet has native ink enabled. The UI label remains **Native ink (experimental)**, and fresh installations remain opt-in. This decision records the preferred architecture; it does not change an existing user's saved setting or claim validation on every device.
 
 ## Why this approach
 
@@ -33,6 +33,8 @@ The perceived improvement has been confirmed by the user's hands-on feedback. No
 The live surface uses `InProgressStrokesView`. After a stroke finishes, Android sends its real input points and finished outlines. The shared model stores the normalized outline in `Stroke.inkGeometry`. The canvas paints those vectors, then acknowledges the stroke. Android uses `WebView.postVisualStateCallback` before removing its native copy. Preserve this handoff to avoid missing frames or duplicate ink.
 
 Prediction points are temporary and must never enter persistence, undo history, backups, or exports. Keep the native final geometry authoritative for saved appearance; regenerating it from source points with perfect-freehand would change the stroke. Windows and browser views render the portable geometry through the shared canvas code.
+
+Draw-and-hold checks the last real movement time at pen lift. If the user held the tip still for at least 550 ms and the real stroke matches a line, circle or arrow, the shared editor commits a shape. The editor paints the shape before acknowledging the native preview.
 
 ## Current scope and settings
 
@@ -86,3 +88,17 @@ The current handler tracks stationary contact from real native events, including
 All 11 scratch instrumentation checks passed with this change. A regression test deliberately blocks canvas painting, verifies the preview is already staged during pen-up dispatch, checks screenshot pixels for the full-size native dot with scaling/alignment offsets, and confirms removal only after acknowledgement. The screenshot was also visually inspected. This verifies independence from handoff; physical latency and hands-on responsiveness still require their own observations.
 
 Keep the shared fallback for unsupported modes and an explicit opt-out. Prefer extending Jetpack Ink support over replacing the native live path with per-sample WebView rendering. When upgrading Ink or changing brushes, verify completed geometry, handoff, editing, exports, and physical writing feel again.
+
+### Graphics-memory exhaustion during scrolling and zooming, 5 November 2026
+
+The OnePlus Pad 3 recorded repeated low-memory WebView renderer exits followed by termination of Notetaker. Historical app RSS reached 2.2 GB and 6.7 GB. A live handwriting session reproduced the growth: graphics memory rose from about 590 MiB to over 6 GiB, while the Java heap, native heap, JavaScript heap, and canvas count stayed comparatively small. Memory continued rising while the native pen-packet count was unchanged, and SurfaceFlinger listed hundreds of `CanvasInProgressStrokesRenderHelperV33` surfaces for two visible page layers. This implicates native rendering-resource cleanup during page-surface changes; ordinary isolated strokes alone did not reproduce it.
+
+Upgrade the four direct Ink modules together to **1.1.0-alpha11**. Google's [Ink release notes](https://developer.android.com/jetpack/androidx/releases/ink#1.1.0-alpha06) document the `InProgressStrokesView` memory cleanup fix introduced in 1.1.0-alpha06. This uses a prerelease dependency because the latest stable release remains 1.0.0. Keep the existing explicit V1 stock brushes, real-point/vector storage, native authoring, and canvas acknowledgement path.
+
+The new `viewportResizeReleasesGraphicsMemory` scratch regression primes the renderer with a completed stroke, changes the clipped viewport 100 times, bounds retained memory growth, and verifies that another stroke can complete and hand off afterward. On the library-updated tablet build, all 12 scratch checks passed and graphics memory stayed around 110 MiB during this test. The 12 targeted shared geometry/rendering tests and the Svelte/TypeScript check passed. The real notebook instrumentation check also passed, including persistence, undo/redo, and records outside its simulation notebook remaining unchanged.
+
+The user then confirmed that the updated build stayed open, while reporting lag during scrolling and zooming. During that hands-on session, sampled graphics memory stayed around 220–310 MiB and completed strokes handed off without the previous backlog. The native overlay now retains WebView-sized buffers and masks the area outside the visible page instead of resizing its `SurfaceView` for every scroll/zoom clip change. Layout parameters update only when the window dimensions or origin actually change. Page transforms, toolbar exclusions, native dot previews, and acknowledgement remain in place. The resize regression additionally checks that buffer dimensions remain fixed during all 100 clip changes. All 12 scratch checks and the real notebook check passed again with this optimization. The user confirmed smooth scrolling afterward, while reporting remaining zoom choppiness.
+
+For zoom, retain the current canvas bitmap during continuous scale changes and refresh its resolution after 120 ms without a zoom update. CSS page dimensions and native page transforms still follow the gesture immediately; saved geometry and input coordinates remain in page units. Coalesce gesture zoom requests to one per animation frame, and apply pinch translation through the same anchored zoom operation. Previously, a separate pan scroll could be cancelled by the pending zoom-anchor adjustment. New regressions cover deferred bitmap allocation and combined pinch movement; all 91 frontend tests passed. An on-tablet check recorded no canvas bitmap resizing during 100 continuous wheel-zoom updates, followed by one resolution refresh per visible page after each settled gesture. The real notebook save/undo check passed again. After installing this final build, the user confirmed that pinch zoom was smooth and stayed under the fingers. These checks and hands-on feedback do not establish measured pen latency.
+
+Investigation logs, memory samples, and database backups are local ignored artifacts under `artifacts/crash-2026-11-05/`. The installable build is `artifacts/Notetaker-ink-memory-fix-debug.apk`.

@@ -1,8 +1,10 @@
+import { SMILEYS } from './smileys';
+
 export const PAGE_WIDTH = 820;
 export const PAGE_HEIGHT = 1160;
 export type Paper = 'blank' | 'ruled' | 'grid' | 'dotted' | 'hexagonal' | 'cornell-a' | 'cornell-b' | 'legal' | 'engineering' | 'music' | 'tablature' | 'guitar';
 export type PageFormat = 'a4' | 'a5' | 'letter' | 'legal' | 'square';
-export type Tool = 'pen' | 'brush' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand' | 'laser' | 'image' | 'sticky' | 'sticker' | 'table' | 'tape';
+export type Tool = 'recolor' | 'pen' | 'brush' | 'highlighter' | 'eraser' | 'lasso' | 'shape' | 'text' | 'hand' | 'laser' | 'image' | 'sticky' | 'sticker' | 'table' | 'tape' | 'smiley';
 export type Shape = 'line' | 'rectangle' | 'ellipse' | 'triangle' | 'arrow';
 export type Point = [number, number, number];
 export type InkGeometry = [number, number][][][]; // multipolygon: polygons -> rings -> vertices
@@ -17,7 +19,8 @@ export interface Stroke {
   smoothing?: number;
   streamline?: number;
   constantWidth?: boolean;
-  nib?: 'round' | 'calligraphy';
+  glitter?: boolean;
+  nib?: 'round' | 'calligraphy' | 'glitter';
   filled?: boolean;
   // Final Jetpack Ink geometry, in page coordinates. Shared by screen/export/editing.
   inkGeometry?: InkGeometry;
@@ -44,10 +47,13 @@ export interface Page {
   lineColor?: string;
   background?: string;
   backgroundFit?: 'contain' | 'cover';
+  bookmark?: string;
+  pdfText?: readonly { readonly text: string; readonly y: number }[];
   objects?: PageObject[];
 }
 export const STICKERS = ['star', 'heart', 'check', 'flag', 'lightbulb', 'flower', 'smile', 'bookmark'] as const;
-export type Sticker = typeof STICKERS[number];
+export type Sticker = typeof STICKERS[number] | typeof SMILEYS[number]['id'];
+const stickerIds = new Set<Sticker>([...STICKERS, ...SMILEYS.map(smiley => smiley.id)]);
 interface ObjectFrame { id: string; x: number; y: number; width: number; height: number; }
 export type PageObject = ObjectFrame & (
   { kind: 'image'; source: string } |
@@ -56,6 +62,9 @@ export type PageObject = ObjectFrame & (
   { kind: 'table'; cells: string[][]; color: string; fontSize: number } |
   { kind: 'tape'; color: string; revealed: boolean }
 );
+export interface NotebookSection { id: string; name: string; pageCount: number }
+export const MAX_SECTION_NAME_LENGTH = 80;
+
 export interface Notebook {
   id: string;
   title: string;
@@ -65,6 +74,7 @@ export interface Notebook {
   deleted: boolean;
   updated: number;
   pages: Page[];
+  sections?: NotebookSection[];
 }
 export interface Library {
   version: 1;
@@ -100,6 +110,10 @@ export function immutablePage(page: Page): Page {
     if (object.kind === 'table') { object.cells.forEach(Object.freeze); Object.freeze(object.cells); }
     Object.freeze(object);
   }
+  if (page.pdfText && !Object.isFrozen(page.pdfText)) {
+    page.pdfText.forEach(Object.freeze);
+    Object.freeze(page.pdfText);
+  }
   Object.freeze(page.strokes); Object.freeze(page.texts); if (page.objects) Object.freeze(page.objects);
   return Object.freeze(page);
 }
@@ -132,6 +146,18 @@ export function validateLibrary(value: unknown): Library {
   for (const n of lib.notebooks) {
     if (!obj(n) || !text(n.title) || !color(n.color) || !text(n.folder) || !finite(n.updated) || typeof n.favorite !== 'boolean' || typeof n.deleted !== 'boolean' || !Array.isArray(n.pages) || n.pages.length === 0) fail();
     id(n.id);
+    if (n.sections !== undefined) {
+      if (!Array.isArray(n.sections)) fail();
+      const sectionIds = new Set<string>();
+      let remaining = n.pages.length;
+      for (const section of n.sections) {
+        if (!obj(section) || !text(section.id) || !section.id || sectionIds.has(section.id) ||
+          !text(section.name) || !section.name.trim() || section.name.length > MAX_SECTION_NAME_LENGTH ||
+          !Number.isSafeInteger(section.pageCount) || section.pageCount < 0 || section.pageCount > remaining) fail();
+        sectionIds.add(section.id);
+        remaining -= section.pageCount;
+      }
+    }
     for (const p of n.pages) {
       if (!obj(p) || !Object.hasOwn(PAPER_LABELS, p.paper) || !color(p.color) || !Array.isArray(p.strokes) || !Array.isArray(p.texts) || (p.background !== undefined && !image(p.background)) || (p.objects !== undefined && !Array.isArray(p.objects))) fail();
       if ((p.format !== undefined && !['a4', 'a5', 'letter', 'legal', 'square'].includes(p.format)) ||
@@ -139,7 +165,10 @@ export function validateLibrary(value: unknown): Library {
         (p.density !== undefined && (!finite(p.density) || p.density < 1 || p.density > 10)) ||
         (p.lineWidth !== undefined && (!finite(p.lineWidth) || p.lineWidth < 1 || p.lineWidth > 10)) ||
         (p.lineColor !== undefined && !color(p.lineColor)) ||
-        (p.backgroundFit !== undefined && !['contain', 'cover'].includes(p.backgroundFit))) fail();
+        (p.backgroundFit !== undefined && !['contain', 'cover'].includes(p.backgroundFit)) ||
+        (p.bookmark !== undefined && (!text(p.bookmark) || !p.bookmark.trim() || p.bookmark.length > 80)) ||
+        (p.pdfText !== undefined && (!p.background || !Array.isArray(p.pdfText) || p.pdfText.length > 3000 ||
+          !p.pdfText.every(line => obj(line) && text(line.text) && line.text.length <= 2000 && finite(line.y) && line.y >= 0 && line.y <= 1)))) fail();
       id(p.id);
       for (const s of p.strokes) {
         if (obj(s) && s.inkGeometry !== undefined) {
@@ -149,7 +178,8 @@ export function validateLibrary(value: unknown): Library {
               ring.every(pt => Array.isArray(pt) && pt.length === 2 && pt.every(finite)) && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]))) fail();
         }
         if (obj(s) && ((s.streamline !== undefined && (!finite(s.streamline) || s.streamline < 0 || s.streamline > 1)) || (s.constantWidth !== undefined && typeof s.constantWidth !== 'boolean'))) fail();
-        if (!obj(s) || !['pen', 'brush', 'highlighter', 'line', 'rectangle', 'ellipse', 'triangle', 'arrow'].includes(s.tool) || !color(s.color) || !finite(s.size) || s.size <= 0 || s.size > 100 || typeof s.pressure !== 'boolean' || !Array.isArray(s.points) || !s.points.length || !s.points.every(pt => Array.isArray(pt) && pt.length === 3 && pt.every(finite)) || (s.opacity !== undefined && (!finite(s.opacity) || s.opacity < 0 || s.opacity > 1)) || (s.smoothing !== undefined && (!finite(s.smoothing) || s.smoothing < 0 || s.smoothing > 1)) || (s.nib !== undefined && !['round', 'calligraphy'].includes(s.nib)) || (s.filled !== undefined && typeof s.filled !== 'boolean')) fail();
+        if (!obj(s) || !['pen', 'brush', 'highlighter', 'line', 'rectangle', 'ellipse', 'triangle', 'arrow'].includes(s.tool) || !color(s.color) || !finite(s.size) || s.size <= 0 || s.size > 100 || typeof s.pressure !== 'boolean' || !Array.isArray(s.points) || !s.points.length || !s.points.every(pt => Array.isArray(pt) && pt.length === 3 && pt.every(finite)) || (s.opacity !== undefined && (!finite(s.opacity) || s.opacity < 0 || s.opacity > 1)) || (s.smoothing !== undefined && (!finite(s.smoothing) || s.smoothing < 0 || s.smoothing > 1)) || (s.nib !== undefined && !['round', 'calligraphy', 'glitter'].includes(s.nib)) || (s.filled !== undefined && typeof s.filled !== 'boolean')) fail();
+        if (s.glitter !== undefined && typeof s.glitter !== 'boolean') fail();
         id(s.id);
       }
       for (const t of p.texts) {
@@ -160,7 +190,7 @@ export function validateLibrary(value: unknown): Library {
         if (!obj(o) || !finite(o.x) || !finite(o.y) || !finite(o.width) || !finite(o.height) || o.width < 1 || o.height < 1 || o.width > 10000 || o.height > 10000) fail();
         id(o.id);
         if (o.kind === 'image') { if (!image(o.source)) fail(); }
-        else if (o.kind === 'sticker') { if (!STICKERS.includes(o.sticker) || !color(o.color)) fail(); }
+        else if (o.kind === 'sticker') { if (!stickerIds.has(o.sticker) || !color(o.color)) fail(); }
         else if (o.kind === 'sticky') { if (!text(o.text) || !color(o.color) || !finite(o.fontSize) || o.fontSize < 1 || o.fontSize > 200) fail(); }
         else if (o.kind === 'table') {
           if (!color(o.color) || !finite(o.fontSize) || o.fontSize < 1 || o.fontSize > 200 || !Array.isArray(o.cells) || !o.cells.length || o.cells.length > 12 || !Array.isArray(o.cells[0]) || !o.cells[0].length || o.cells[0].length > 8 || !o.cells.every(row => Array.isArray(row) && row.length === o.cells[0].length && row.every(text))) fail();
