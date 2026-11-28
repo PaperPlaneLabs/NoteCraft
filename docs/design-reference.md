@@ -1,6 +1,6 @@
 # Tablet design reference
 
-Notetaker uses the Notewise handwriting editor as a visual reference: a quiet header, two toolbar rows, centred tools, a wide paper canvas, and an optional page strip. It uses its own name, icons, sample notes, and vector illustrations.
+NoteCraft uses the Notewise handwriting editor as a visual reference: a quiet header, two toolbar rows, centred tools, a wide paper canvas, and an optional page strip. It uses its own name, icons, sample notes, and vector illustrations.
 
 References inspected on 7 October 2026:
 

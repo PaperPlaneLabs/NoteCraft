@@ -17,7 +17,7 @@ function database() {
     };
     request.onsuccess = () => { request.result.onversionchange = () => { request.result.close(); connection = undefined; }; resolve(request.result); };
     request.onerror = () => { connection = undefined; reject(request.error); };
-    request.onblocked = () => reject(new Error('Close other Notetaker browser tabs to upgrade saved notes.'));
+    request.onblocked = () => reject(new Error('Close other NoteCraft browser tabs to upgrade saved notes.'));
   });
   return connection;
 }

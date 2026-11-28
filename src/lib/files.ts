@@ -11,7 +11,7 @@ export async function saveFile(bytes: Uint8Array, filename: string, mime: string
     }
     const { save } = await import('@tauri-apps/plugin-dialog');
     const { writeFile } = await import('@tauri-apps/plugin-fs');
-    const path = await save({ defaultPath: filename, filters: [{ name: mime === 'application/pdf' ? 'PDF document' : 'Notetaker export', extensions: [filename.split('.').pop()!] }] });
+    const path = await save({ defaultPath: filename, filters: [{ name: mime === 'application/pdf' ? 'PDF document' : 'NoteCraft export', extensions: [filename.split('.').pop()!] }] });
     if (!path) return false;
     await writeFile(path, bytes); return true;
   }

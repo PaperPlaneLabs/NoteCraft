@@ -11,7 +11,7 @@ describe('editable notebook backups', () => {
   it('rejects damaged backups without modifying the valid library', () => {
     const library = seedLibrary(), before = clone(library);
     const damaged = clone(library); damaged.notebooks[0].pages = [];
-    expect(() => validateLibrary(damaged)).toThrow('valid Notetaker backup');
+    expect(() => validateLibrary(damaged)).toThrow('valid NoteCraft backup');
     expect(library).toEqual(before);
   });
   it('rejects duplicate page IDs and non-image background data', () => {

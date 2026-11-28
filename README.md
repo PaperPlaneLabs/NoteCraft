@@ -1,4 +1,4 @@
-# Notetaker
+# NoteCraft
 
 An Android tablet first handwriting app built with **Tauri 2, Svelte 5, TypeScript, and Vite**. Windows uses the same interface. The editor follows Notewise's paper and toolbar layout, with original branding and editable sample notes. See [the design references](docs/design-reference.md).
 
@@ -21,6 +21,11 @@ Completed page data is immutable. New strokes reuse existing point arrays, and u
 
 ## Android tablet
 
+Published [GitHub Releases](https://github.com/SujithChristopher/NoteCraft/releases) build and attach `NoteCraft-android-arm64.apk` for ARM64 tablets. The workflow runs when a release is published.
+
+The release APK uses a temporary signing key generated on the runner. Export a notebook backup before switching from an existing installation or an earlier release APK. Android requires matching signing keys to install an update over an existing app.
+
+
 Android Studio's SDK, platform tools, NDK, Java, and Rust Android targets are needed. Follow [Tauri's Android setup](https://v2.tauri.app/start/prerequisites/#android). The generated Android project is included under `src-tauri/gen/android`; it targets the locally installed Android SDK 36 and NDK 29.0.13846066. Keep the custom `ExportPlugin.kt` and FileProvider configuration when updating the generated project.
 
 ```powershell
@@ -36,7 +41,7 @@ npm run android:build
 
 The debug APK is written under `src-tauri/gen/android/app/build/outputs/apk/`. `ANDROID_HOME`, `NDK_HOME`, and `JAVA_HOME` must point to valid installed toolchains. A native Android share sheet exports PDFs, page images, and notebook backups using a scoped FileProvider.
 
-To annotate a PDF from Files or another Android app, choose **Open with → Notetaker**. Notetaker imports a copy into a new notebook and opens it for writing.
+To annotate a PDF from Files or another Android app, choose **Open with → NoteCraft**. NoteCraft imports a copy into a new notebook and opens it for writing.
 
 If the project is on a different Windows drive from the Cargo cache, Kotlin incremental compilation is disabled in this project's Gradle properties to avoid cross-drive cache failures.
 
@@ -80,7 +85,7 @@ The toolbar now uses floating capsules inspired by the supplied Notewise referen
 
 Old notebook backups remain compatible. New objects are editable in backups and included in PNG/PDF exports. Scanned PDFs require OCR to gain a text layer before import.
 
-PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages use raster backgrounds and store available text separately for search. PDF export flattens page content. Notetaker backups preserve editable stroke data and text. Jetpack Ink handwriting received successful hands-on feedback on the OnePlus Pad 3; other devices still need validation.
+PDF import accepts up to 50 pages and 30 MB. Images are capped at 20 MB. Imported PDF pages use raster backgrounds and store available text separately for search. PDF export flattens page content. NoteCraft backups preserve editable stroke data and text. Jetpack Ink handwriting received successful hands-on feedback on the OnePlus Pad 3; other devices still need validation.
 
 ## Android native ink: Jetpack Ink
 

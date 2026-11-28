@@ -133,7 +133,7 @@ export function createNotebook(title: string, color: string, paper: Paper, folde
 
 // Reject malformed backups before they can replace or enter the local library.
 export function validateLibrary(value: unknown): Library {
-  const fail = (): never => { throw new Error('This file is not a valid Notetaker backup.'); };
+  const fail = (): never => { throw new Error('This file is not a valid NoteCraft backup.'); };
   const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
   const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   const color = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);

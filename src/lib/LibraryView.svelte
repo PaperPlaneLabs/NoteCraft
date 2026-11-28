@@ -57,7 +57,7 @@
 
 <div class="library-shell">
   <aside class="library-sidebar" aria-label="Notebook navigation">
-    <div class="brand"><img src="/icon.svg" alt="" width="34" height="34"/><span>Notetaker<span class="brand-dot">.</span></span></div>
+    <div class="brand"><img src="/icon.svg" alt="" width="34" height="34"/><span>NoteCraft<span class="brand-dot">.</span></span></div>
     <nav class="nav-group">
       {#each nav as item}
         <button class:active={filter === item.id} aria-label={item.name} onclick={() => { filter = item.id; menu = ''; }}><Icon name={item.icon} size={20}/><span>{item.name}</span>{#if item.id === 'all'}<small>{liveNotes.length}</small>{/if}</button>
@@ -77,7 +77,7 @@
   </aside>
   <main class="library-main">
     <div class="library-theme"><ThemeButton/></div>
-    <header class="library-topbar"><div class="tablet-brand"><img src="/icon.svg" alt="" width="28"/><strong>Notetaker</strong></div><span class="library-breadcrumb">My workspace <Icon name="chevron" size={14}/> {heading}</span><label class="search-field"><Icon name="search" size={19}/><input aria-label="Search notes" placeholder="Search your notes" bind:value={search}/>{#if search}<button class="icon-button small" aria-label="Clear search" onclick={() => search = ''}><Icon name="close" size={16}/></button>{/if}</label></header>
+    <header class="library-topbar"><div class="tablet-brand"><img src="/icon.svg" alt="" width="28"/><strong>NoteCraft</strong></div><span class="library-breadcrumb">My workspace <Icon name="chevron" size={14}/> {heading}</span><label class="search-field"><Icon name="search" size={19}/><input aria-label="Search notes" placeholder="Search your notes" bind:value={search}/>{#if search}<button class="icon-button small" aria-label="Clear search" onclick={() => search = ''}><Icon name="close" size={16}/></button>{/if}</label></header>
     <div class="library-content">
       <div class="library-title-row"><div><div class="eyebrow">YOUR SPACE TO THINK</div><h1>{heading}</h1><p>{filter === 'trash' ? 'A second chance for your notes. Restore them whenever you like.' : 'A thought, a sketch, a fresh page. It all starts here.'}</p></div><div class="library-actions"><button class="secondary-button" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={18}/><span>Import</span></button><button class="primary-button" onclick={() => { title = ''; folder = library.folders.includes(filter) ? filter : ''; createOpen = true; }}><Icon name="plus" size={20}/><span>New notebook</span></button></div></div>
       <div class="collection-bar"><span>{notes.length} {notes.length === 1 ? 'notebook' : 'notebooks'}{search ? ` matching “${search}”` : ''}</span><div class="collection-options"><label>Sort by <select aria-label="Sort notebooks" bind:value={sort}><option value="updated">Last modified</option><option value="title">Name</option></select></label><div class="view-toggle"><button class:active={view === 'grid'} aria-label="Grid view" onclick={() => view = 'grid'}><Icon name="grid" size={18}/></button><button class:active={view === 'list'} aria-label="List view" onclick={() => view = 'list'}><Icon name="list" size={20}/></button></div></div></div>
@@ -126,7 +126,7 @@
     <div class="settings-info"><Icon name="book" size={28}/><p>Notebooks save automatically on this device. Export a backup to keep an extra copy or move them to another device.</p></div>
     <button class="secondary-button full-width" disabled={busy} onclick={onbackup}><Icon name="export" size={19}/>Export all notebooks</button>
     <button class="secondary-button full-width" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={19}/>Import a backup or PDF</button>
-    <p class="fine-print">Notetaker 0.3 · Works offline<br/>Notebook search includes typed text, sticky notes, tables and embedded PDF text.</p>
+    <p class="fine-print">NoteCraft 0.3 · Works offline<br/>Notebook search includes typed text, sticky notes, tables and embedded PDF text.</p>
   </Modal>
 {/if}
 {#if calibrationOpen}<StylusCalibration onclose={() => { calibrationOpen = false; settingsOpen = true; }}/>{/if}

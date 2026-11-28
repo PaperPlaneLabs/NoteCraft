@@ -50,6 +50,6 @@ describe('portable native ink geometry', () => {
     const library: Library = { version: 1, notebooks: [notebook], folders: [] };
     expect(validateLibrary(JSON.parse(JSON.stringify(library)))).toEqual(library);
     notebook.pages[0].strokes[0].inkGeometry![0][0][0][0] = Number.NaN;
-    expect(() => validateLibrary(library)).toThrow('valid Notetaker backup');
+    expect(() => validateLibrary(library)).toThrow('valid NoteCraft backup');
   });
 });

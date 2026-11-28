@@ -12,3 +12,21 @@ node_modules
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 /graphify-out/
+# Local signing files, credentials, builds, and notebook data
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+keystore.properties
+*.apk
+*.aab
+*.notetaker
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+library.json
+library.backup.json
+library.pending.json

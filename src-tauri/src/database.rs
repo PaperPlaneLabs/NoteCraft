@@ -274,7 +274,7 @@ impl Store {
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|e| e.to_string())?;
         if version > 1 {
-            return Err("These notes were saved by a newer version of Notetaker. Update the app to open them.".into());
+            return Err("These notes were saved by a newer version of NoteCraft. Update the app to open them.".into());
         }
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

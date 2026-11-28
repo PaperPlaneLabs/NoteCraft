@@ -1,5 +1,5 @@
 [package]
-name = "notetaker"
+name = "notecraft"
 version = "0.3.5"
 description = "Tablet-first handwriting notes"
 authors = ["Pintu"]

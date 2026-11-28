@@ -5,7 +5,7 @@
 
 {#if supportsKeepScreenOn()}
   <label class="settings-toggle">
-    <span>Keep screen on<small>Prevent the screen from timing out while Notetaker is active.</small></span>
+    <span>Keep screen on<small>Prevent the screen from timing out while NoteCraft is active.</small></span>
     <input type="checkbox" aria-label="Keep screen on" bind:checked={preferences.keepScreenOn}/>
   </label>
 {/if}

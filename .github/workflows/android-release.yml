@@ -1,0 +1,90 @@
+name: Android release APK
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.event.release.id }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NDK_VERSION: 29.0.13846066
+      BUILD_TOOLS_VERSION: 36.0.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android and Rust targets
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;$BUILD_TOOLS_VERSION" "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Build ARM64 APK
+        run: npm run android:build -- --ci
+      - name: Sign and verify the APK
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apks=(src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk)
+          if [[ ${#apks[@]} -ne 1 ]]; then
+            echo "Expected exactly one release APK, found ${#apks[@]}."
+            exit 1
+          fi
+
+          # Build a sideloadable APK without a long-lived signing key.
+          export APK_TEST_KEY_PASSWORD
+          APK_TEST_KEY_PASSWORD="$(openssl rand -hex 24)"
+          signing_key="$RUNNER_TEMP/notecraft-test.p12"
+          trap 'rm -f -- "$signing_key"' EXIT
+          keytool -genkeypair -keystore "$signing_key" -storetype PKCS12 \
+            -storepass:env APK_TEST_KEY_PASSWORD -alias notecraft-test \
+            -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=NoteCraft Test Build"
+
+          build_tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+          "$build_tools/apksigner" sign --ks "$signing_key" --ks-key-alias notecraft-test \
+            --ks-pass env:APK_TEST_KEY_PASSWORD --out NoteCraft-android-arm64.apk "${apks[0]}"
+          "$build_tools/apksigner" verify --verbose NoteCraft-android-arm64.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notecraft-android-arm64
+          path: NoteCraft-android-arm64.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  attach:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notecraft-android-arm64
+      - name: Attach the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          existing="$(gh release view --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name == "NoteCraft-android-arm64.apk") | .name' -- "$RELEASE_TAG")"
+          if [[ -z "$existing" ]]; then
+            gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" NoteCraft-android-arm64.apk
+          fi

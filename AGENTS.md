@@ -1,7 +1,5 @@
 # Project guidance
 
-@C:\Users\Pintu\.codex\RTK.md
-
 ## graphify
 
 - When the user types `/graphify`, invoke the graphify skill before other work, following its available skill instructions.
