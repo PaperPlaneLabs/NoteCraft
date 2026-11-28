@@ -13,7 +13,8 @@
     "tauri": "tauri",
     "android:dev": "tauri android dev",
     "android:build": "tauri android build --apk --target aarch64",
-    "desktop:dev": "tauri dev"
+    "desktop:dev": "tauri dev",
+    "icons": "tauri icon icon-source/icon-manifest.json && node icon-source/render-legacy-android.mjs"
   },
   "license": "MIT",
   "dependencies": {
