@@ -1,6 +1,6 @@
 {
   "name": "notecraft",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A tablet-first handwriting notebook for Android and Windows",
   "type": "module",
   "scripts": {
