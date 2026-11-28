@@ -5,7 +5,36 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f8f9fc" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <title>NoteCraft</title>
+    <title>NoteCraft — Handwriting Notes for Android Tablets</title>
+    <meta name="description" content="Take handwritten notes, sketch, and annotate PDFs with NoteCraft, an open-source notebook for Android tablets. Try the browser demo or download the Android app." />
+    <link rel="canonical" href="https://paperplanelabs.github.io/NoteCraft/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="NoteCraft" />
+    <meta property="og:title" content="NoteCraft — Handwriting Notes for Android Tablets" />
+    <meta property="og:description" content="An open-source handwriting notebook with native stylus ink, PDF annotation, and offline storage. Try NoteCraft in your browser." />
+    <meta property="og:url" content="https://paperplanelabs.github.io/NoteCraft/" />
+    <meta property="og:image" content="https://paperplanelabs.github.io/NoteCraft/social-preview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="NoteCraft editor with pen tools and a handwritten botany page" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      #app-intro { max-width: 40rem; margin: 12vh auto; padding: 0 1.5rem; font: 1rem/1.6 system-ui, sans-serif; }
+      #app-intro h1 { font-size: clamp(1.6rem, 5vw, 2.4rem); line-height: 1.15; margin-bottom: .75rem; }
+      #app-intro .intro-links { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+    </style>
   </head>
-  <body><div id="app"></div><script type="module" src="/src/main.ts"></script></body>
+  <body>
+    <main id="app-intro">
+      <h1>NoteCraft for Android tablets</h1>
+      <p>Write handwritten notes, sketch with a stylus, and annotate PDFs. NoteCraft is open source and stores your notebooks on your device. The browser demo opens here and includes sample notebooks.</p>
+      <p class="intro-links">
+        <a href="https://github.com/PaperPlaneLabs/NoteCraft/releases/latest/download/NoteCraft-android-arm64.apk">Download for Android</a>
+        <a href="https://github.com/PaperPlaneLabs/NoteCraft">View source on GitHub</a>
+      </p>
+    </main>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>
