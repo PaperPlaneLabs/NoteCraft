@@ -64,7 +64,7 @@
 
 <div class="library-shell">
   <aside class="library-sidebar" aria-label="Notebook navigation">
-    <div class="brand"><img src="/icon.svg" alt="" width="34" height="34"/><span>NoteCraft<span class="brand-dot">.</span></span></div>
+    <div class="brand"><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="34" height="34"/><span>NoteCraft<span class="brand-dot">.</span></span></div>
     <nav class="nav-group">
       {#each nav as item}
         <button class:active={filter === item.id} aria-label={item.name} onclick={() => { filter = item.id; menu = ''; }}><Icon name={item.icon} size={20}/><span>{item.name}</span>{#if item.id === 'all'}<small>{liveNotes.length}</small>{/if}</button>
@@ -82,7 +82,7 @@
     </div>
   </aside>
   <main class="library-main">
-    <header class="library-topbar"><div class="tablet-brand"><img src="/icon.svg" alt="" width="28"/><strong>NoteCraft</strong></div><div class="library-topbar-actions"><label class="search-field"><Icon name="search" size={19}/><input aria-label="Search notes" placeholder="Search notebooks" bind:value={search}/>{#if search}<button class="icon-button small" aria-label="Clear search" onclick={() => search = ''}><Icon name="close" size={16}/></button>{/if}</label><ThemeButton/></div></header>
+    <header class="library-topbar"><div class="tablet-brand"><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="28"/><strong>NoteCraft</strong></div><div class="library-topbar-actions"><label class="search-field"><Icon name="search" size={19}/><input aria-label="Search notes" placeholder="Search notebooks" bind:value={search}/>{#if search}<button class="icon-button small" aria-label="Clear search" onclick={() => search = ''}><Icon name="close" size={16}/></button>{/if}</label><ThemeButton/></div></header>
     <div class="library-content">
       <div class="library-title-row"><div><h1>{heading}</h1>{#if filter === 'trash' && notes.length}<p>Tap a notebook to restore it.</p>{/if}</div><div class="library-actions"><button class="secondary-button" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={18}/><span>Import</span></button><button class="primary-button" onclick={() => { title = ''; folder = library.folders.includes(filter) ? filter : ''; createOpen = true; }}><Icon name="plus" size={20}/><span>New notebook</span></button></div></div>
       <div class="collection-bar"><span>{notes.length} {notes.length === 1 ? 'notebook' : 'notebooks'}{search ? ` matching “${search}”` : ''}</span><div class="collection-options"><label>Sort by <select aria-label="Sort notebooks" bind:value={sort}><option value="updated">Last modified</option><option value="title">Name</option></select></label><div class="view-toggle"><button class:active={view === 'grid'} aria-label="Grid view" onclick={() => view = 'grid'}><Icon name="grid" size={18}/></button><button class:active={view === 'list'} aria-label="List view" onclick={() => view = 'list'}><Icon name="list" size={20}/></button></div></div></div>

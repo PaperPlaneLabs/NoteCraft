@@ -67,7 +67,14 @@ async function openPdf(file: File) {
   const pdfjs = await import('pdfjs-dist');
   const { default: workerUrl } = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/' });
+  const pdfAssets = `${import.meta.env.BASE_URL}pdfjs/`;
+  const loadingTask = pdfjs.getDocument({
+    data: new Uint8Array(await file.arrayBuffer()),
+    cMapUrl: `${pdfAssets}cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${pdfAssets}standard_fonts/`,
+    wasmUrl: `${pdfAssets}wasm/`,
+  });
   return loadingTask;
 }
 export async function templateBackground(file: File): Promise<string> {
