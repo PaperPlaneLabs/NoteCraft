@@ -46,7 +46,7 @@ class InkNotebookTest {
         var oldPen: String? = null
         try {
             until { var found = false; scenario.onActivity { activity = it; findWeb(it.window.decorView)?.let { w -> web = w; found = true } }; found }
-            until { js("document.body.innerText.includes('All notes')") == "true" }
+            until { js("document.body.innerText.includes('All notebooks')") == "true" }
             readStore()
             val oldColor = js("JSON.parse(localStorage.getItem('notetaker-preferences')).inks.pen.color")
             val oldWidth = js("JSON.parse(localStorage.getItem('notetaker-preferences')).inks.pen.size")
@@ -55,8 +55,8 @@ class InkNotebookTest {
             js("(()=>{const own=__inkState.records.find(r=>r.kind==='notebook'&&JSON.parse(r.data).title==='Jetpack Ink trial (simulation)');const ids=new Set(own?[own.id]:[]);for(let i=0;i<3;i++)for(const r of __inkState.records)if(ids.has(r.parent))ids.add(r.id);window.__beforeInkRecords=new Map(__inkState.records.filter(r=>!ids.has(r.id)).map(r=>[r.id,r.data]));window.__oldPen=JSON.parse(localStorage.getItem('notetaker-preferences')).inks.pen})()")
             if (existing) click("Open Jetpack Ink trial (simulation)") else {
                 click("New notebook")
-                until { js("!!document.querySelector('input[placeholder=\"Something worth remembering\"]')") == "true" }
-                input("input[placeholder=\"Something worth remembering\"]", "Jetpack Ink trial (simulation)")
+                until { js("!!document.querySelector('input[placeholder=\"For example, Biology lectures\"]')") == "true" }
+                input("input[placeholder=\"For example, Biology lectures\"]", "Jetpack Ink trial (simulation)")
                 click("Create notebook")
             }
             until { js("!!document.querySelector('.ink-canvas')") == "true" }

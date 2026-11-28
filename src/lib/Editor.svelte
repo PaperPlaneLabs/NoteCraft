@@ -486,10 +486,9 @@
           <span class="divider"></span>
           <div class="main-tools" bind:this={toolStrip}>{#each tools as item, index}<button class="tool-button" class:insert-tool={index >= 9} class:active={tool === item.id} aria-label={item.label} aria-pressed={tool === item.id} title={item.label + (item.shortcut ? ' (' + item.shortcut + ')' : '')} onclick={() => chooseTool(item.id)}><Icon name={item.id} size={23}/><span>{item.label}</span></button>{/each}</div>
           <div class="insert-options">
-            <button class="icon-button" bind:this={toolsMenuButton} class:pressed={toolsMenu || tools.slice(9).some(item => item.id === tool)} aria-label="All tools" aria-expanded={toolsMenu} aria-controls="all-tools-menu" title="All writing and insert tools" onclick={() => toolsMenu = !toolsMenu}><Icon name="more" size={23}/></button>
-            {#if toolsMenu}<div class="insert-menu all-tools-menu" id="all-tools-menu" role="group" aria-label="All tools">
-              <h3>Writing tools</h3><div class="tools-menu-grid">{#each tools.slice(0, 9) as item}<button class:chosen={tool === item.id} aria-label={'Select ' + item.label.toLowerCase()} aria-pressed={tool === item.id} onclick={() => chooseTool(item.id)}><Icon name={item.id} size={21}/><span>{item.label}</span>{#if tool === item.id}<Icon name="check" size={14}/>{/if}</button>{/each}</div>
-              <h3>Add to page</h3><div class="tools-menu-grid">{#each tools.slice(9) as item}<button class:chosen={tool === item.id} aria-label={'Insert ' + item.label.toLowerCase()} aria-pressed={tool === item.id} onclick={() => chooseTool(item.id)}><Icon name={item.id} size={21}/><span>{item.label}</span></button>{/each}</div>
+            <button class="icon-button" bind:this={toolsMenuButton} class:pressed={toolsMenu || tools.slice(9).some(item => item.id === tool)} aria-label="Insert" aria-expanded={toolsMenu} aria-controls="all-tools-menu" title="Insert on page" onclick={() => toolsMenu = !toolsMenu}><Icon name="plus" size={23}/></button>
+            {#if toolsMenu}<div class="insert-menu all-tools-menu" id="all-tools-menu" role="group" aria-label="Insert on page">
+              <div class="tools-menu-grid">{#each tools.slice(9) as item}<button class:chosen={tool === item.id} aria-label={'Insert ' + item.label.toLowerCase()} aria-pressed={tool === item.id} onclick={() => chooseTool(item.id)}><Icon name={item.id} size={21}/><span>{item.label}</span></button>{/each}</div>
             </div>{/if}
           </div>
           <span class="divider"></span>

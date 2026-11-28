@@ -122,9 +122,9 @@
       if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
         const notebook = await importPdf(file, message);
         if (activeId) await flushNativeInk();
-        notebook.pages = notebook.pages.map(immutablePage); library.notebooks.unshift(notebook); open(notebook.id); message('PDF imported. Make it your own.');
+        notebook.pages = notebook.pages.map(immutablePage); library.notebooks.unshift(notebook); open(notebook.id); message('PDF imported as a new notebook.');
       } else if (file.type.startsWith('image/')) {
-        const notebook = createNotebook(file.name.replace(/\.[^.]+$/, ''), '#719c89', 'blank'); notebook.pages = [immutablePage(await imagePage(file))]; library.notebooks.unshift(notebook); open(notebook.id); message('Image imported. You can write right on it.');
+        const notebook = createNotebook(file.name.replace(/\.[^.]+$/, ''), '#719c89', 'blank'); notebook.pages = [immutablePage(await imagePage(file))]; library.notebooks.unshift(notebook); open(notebook.id); message('Image imported as a new notebook.');
       } else {
         if (file.size > 100 * 1024 * 1024) throw new Error('Choose a backup smaller than 100 MB.');
         const backup = validateLibrary(JSON.parse(await file.text()));
@@ -132,14 +132,14 @@
         imported.forEach(n => { n.id = uid(); n.pages.forEach(p => { p.id = uid(); p.strokes.forEach(s => s.id = uid()); p.texts.forEach(t => t.id = uid()); p.objects?.forEach(o => o.id = uid()); }); });
         imported.forEach(n => n.pages = n.pages.map(immutablePage));
         library.notebooks.push(...imported); library.folders = [...new Set([...library.folders, ...backup.folders])];
-        message(`${imported.length} notebooks imported. Your existing notes are safe.`);
+        message(`Imported ${imported.length} ${imported.length === 1 ? 'notebook' : 'notebooks'}. Your existing notebooks are unchanged.`);
       }
     } catch (e) { message(e instanceof Error ? e.message : String(e), true); }
     finally { busy = false; }
   }
   async function backup() {
     busy = true;
-    try { if (await saveFile(new TextEncoder().encode(JSON.stringify(library)), 'My notebooks.notetaker', 'application/json')) message('Your notebook backup is ready.'); }
+    try { if (await saveFile(new TextEncoder().encode(JSON.stringify(library)), 'My notebooks.notetaker', 'application/json')) message('Notebooks exported.'); }
     catch (e) { message(e instanceof Error ? e.message : String(e), true); }
     finally { busy = false; }
   }

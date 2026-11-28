@@ -94,14 +94,14 @@
   .calibration-intro{font-size:14px;color:var(--secondary);line-height:1.7;margin-bottom:22px}
   .calibration-layout{display:grid;grid-template-columns:222px minmax(0,1fr);gap:28px}
   h3{font-size:15px;font-weight:600;margin:0;color:var(--ink)}
-  .calibration-control-heading{display:flex;align-items:center;gap:9px;color:var(--blue);margin-bottom:12px}
+  .calibration-control-heading{display:flex;align-items:center;gap:9px;color:var(--accent);margin-bottom:12px}
   .calibration-help{font-size:12px;line-height:1.8;color:var(--secondary)}
   .calibration-help strong{color:var(--ink);font-weight:500}
   .offset-axis{margin-top:22px}
   .offset-axis label{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:500;margin-bottom:9px;color:var(--ink)}
   .offset-axis label span{font-size:12px;font-weight:400;color:var(--secondary)}
   .offset-stepper{display:flex;align-items:center;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--panel)}
-  .offset-stepper button{width:48px;min-height:46px;flex-shrink:0;font-size:23px;color:var(--blue)}
+  .offset-stepper button{width:48px;min-height:46px;flex-shrink:0;font-size:23px;color:var(--accent)}
   .offset-stepper button:hover:not(:disabled){background:var(--hover)}
   .offset-stepper input{width:100%;min-width:0;min-height:46px;background:transparent;border:0;border-inline:1px solid var(--border);text-align:center;font-size:16px;color:var(--ink);padding:0 4px}
   .reset-offset{padding-left:0;margin-top:9px;margin-bottom:8px}

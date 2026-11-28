@@ -30,7 +30,7 @@
     <div class="writing-settings-content" id="writing-settings-content" bind:this={contentElement}>
       {#key section}
         {#if section === 'tool'}
-          <div class="settings-intro"><span class="settings-tool-icon"><Icon name={tool} size={25}/></span><div><h3>{label}</h3><p>{adjustable ? 'Your tool, just the way you like it.' : 'Make room for your next idea.'}</p></div></div>
+          <div class="settings-intro"><span class="settings-tool-icon"><Icon name={tool} size={25}/></span><div><h3>{label}</h3></div></div>
           {#if adjustable}
             {#if tool !== 'eraser'}
               <div class="ink-sample" aria-label={`Colour and width sample: ${ink.color}, ${ink.size} pixels`}>
