@@ -4,7 +4,8 @@
   <p><strong>An offline handwriting notebook for Android tablets</strong></p>
   <p>Write with a stylus, annotate PDFs, and keep your notebooks on your device.</p>
   <p>
-    <a href="#install-on-android"><strong>Download for Android</strong></a>
+    <a href="https://paperplanelabs.github.io/NoteCraft/"><strong>Try web demo</strong></a>
+    · <a href="#install-on-android"><strong>Download for Android</strong></a>
     · <a href="#features">Features</a>
     · <a href="#run-from-source">Run from source</a>
   </p>
