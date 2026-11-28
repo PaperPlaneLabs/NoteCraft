@@ -14,11 +14,14 @@
 
   import { recolorSweep, type RecolorTarget } from './recolor';
   import { SHAPE_HOLD_MS, SHAPE_HOLD_TOLERANCE, snapHeldStroke } from './shape-snap';
+  import ShapeEditOverlay from './ShapeEditOverlay.svelte';
+  import { isShapeStroke, shapeHit, moveShape, resizeShape, sameShapeGeometry, type ShapeHandle, type ShapeStroke } from './shape-edit';
 
-  let { page, tool, ink, shape, filled, stylusOnly, stylus = defaultStylus(), readOnly, zoom = 1, eraseMode, eraseTarget, recolorTarget = 'all', onchange, oninsert, onedit, onpan, onzoom, onselect, ontouchcontact }:
+  let { page, tool, ink, shape, filled, stylusOnly, stylus = defaultStylus(), readOnly, zoom = 1, eraseMode, eraseTarget, recolorTarget = 'all', onchange, oninsert, onedit, onpan, onzoom, onselect, onshapeselection, ontouchcontact }:
     { page: Page; tool: Tool; ink: InkSettings; shape: Shape; filled: boolean; stylusOnly: boolean; readOnly: boolean;
       stylus?: StylusSettings; zoom?: number; recolorTarget?: RecolorTarget; eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
       ontouchcontact?: (pointerId: number, accepted: boolean) => void;
+      onshapeselection?: (canEdit: boolean) => void;
       onchange: (page: Page) => void; oninsert: (point: Point) => void; onedit: (id: string) => void;
       onpan: (dx: number, dy: number) => void; onzoom: (factor: number, anchor?: [number, number], pan?: [number, number]) => void; onselect: (count: number) => void } = $props();
 
@@ -26,6 +29,13 @@
   let base: HTMLCanvasElement;
   let ratio = 1, activePointer: number | null = null, live: Stroke | null = null, working: Page | null = null;
   let lasso: Point[] = [], selected: string[] = [], moveStart: Point | null = null;
+  let selectedShapeId = $state<string | null>(null);
+  let shapeDraft = $state.raw<ShapeStroke | null>(null), shapeOriginal = $state.raw<ShapeStroke | null>(null);
+  let shapeMove: { start: Point; stroke: ShapeStroke } | null = null;
+  let resizeStart: ShapeStroke | null = null;
+  let touchShapeTap: { id: number; start: Point } | null = null;
+  const selectedShape = $derived(page.strokes.find(stroke => stroke.id === selectedShapeId && isShapeStroke(stroke)) as ShapeStroke | undefined);
+  let baseExcludedShape: string | null = null;
   let recolorPoint: Point | null = null, eraserPoint: Point | null = null;
   function recolor(point: Point) {
     const source = working || page;
@@ -146,7 +156,7 @@
   $effect(() => { nativeSettings(); refreshNativeInk(); });
   async function acceptNativeStroke(stroke: Stroke) {
     const next = copyPage(page); next.strokes.push(stroke);
-    const append = renderedPage === page && page.texts.length === 0 && !page.objects?.some(object => object.kind === 'tape');
+    const append = !baseExcludedShape && renderedPage === page && page.texts.length === 0 && !page.objects?.some(object => object.kind === 'tape');
     if (append) {
       const ctx = base.getContext('2d')!; ctx.save(); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); drawStroke(ctx, stroke); ctx.restore();
       appendHint = { source: page, count: page.strokes.length, id: stroke.id };
@@ -158,22 +168,22 @@
     const buffer = document.createElement('canvas'); await renderPage(buffer, next, ratio);
     // The native layer remains visible until the committed stroke or snapped shape has been painted.
     if (canvas?.isConnected && page.id === next.id) {
-      base = buffer; renderedPage = next; fullPaint = true; paint();
+      base = buffer; renderedPage = next; baseExcludedShape = null; fullPaint = true; paint();
     }
   }
   $effect(() => {
-    const source = page, scale = renderScale; let stale = false;
+    const source = page, scale = renderScale, excludedShape = shapeOriginal?.id ?? null; let stale = false;
     const allIds = [...source.strokes, ...source.texts, ...(source.objects || [])].map(o => o.id);
     untrack(() => { selected = selected.filter(id => allIds.includes(id)); onselect(selected.length); });
     const append = appendHint; appendHint = null;
-    if (append && renderedPage === append.source && scale === ratio && source.strokes.length === append.count + 1 && source.strokes.at(-1)?.id === append.id) {
+    if (append && !excludedShape && !baseExcludedShape && renderedPage === append.source && scale === ratio && source.strokes.length === append.count + 1 && source.strokes.at(-1)?.id === append.id) {
       renderedPage = source; schedule(); return;
     }
-    const snapshot = source;
+    const snapshot = excludedShape ? { ...source, strokes: source.strokes.filter(stroke => stroke.id !== excludedShape) } : source;
     document.fonts.ready.then(async () => {
       if (!base || stale) return;
       const buffer = document.createElement('canvas'); await renderPage(buffer, snapshot, scale);
-      if (!stale) { ratio = scale; base = buffer; renderedPage = source; fullPaint = true; canvas.width = buffer.width; canvas.height = buffer.height; paint(); restartPageGlitter(); }
+      if (!stale) { ratio = scale; base = buffer; renderedPage = source; baseExcludedShape = excludedShape; fullPaint = true; canvas.width = buffer.width; canvas.height = buffer.height; paint(); restartPageGlitter(); }
     });
     return () => { stale = true; };
   });
@@ -181,12 +191,76 @@
   $effect(() => { page; zoom; untrack(restartPageGlitter); });
   $effect(() => { effectiveTool; untrack(() => { selected = []; onselect(0); laser = []; eraserPoint = null; clearTimeout(laserTimer); schedule(); }); });
   $effect(() => { if (effectiveTool === 'eraser') { ink.size; schedule(); } });
+  $effect(() => { if (effectiveTool !== 'shape') untrack(clearShapeEditing); });
+  $effect(() => {
+    if (shapeOriginal && shapeOriginal !== selectedShape) cancelShapeDraft();
+  });
+  $effect(() => {
+    const canEdit = effectiveTool === 'shape' && !shapeDraft && !!selectedShape;
+    untrack(() => onshapeselection?.(canEdit));
+  });
+
+  function pickShape(point: Point) {
+    selectedShapeId = null;
+    for (let index = page.strokes.length - 1; index >= 0; index--) {
+      const stroke = page.strokes[index];
+      if (isShapeStroke(stroke) && shapeHit(stroke, point, 10 / zoom)) {
+        selectedShapeId = stroke.id;
+        break;
+      }
+    }
+  }
+  function setShapeDraft(stroke: ShapeStroke | null) {
+    shapeDraft = stroke;
+    schedule();
+  }
+  export function hasShapeDraft() { return !!shapeDraft; }
+  export function editShape() {
+    if (effectiveTool !== 'shape' || !selectedShape || shapeDraft) return;
+    shapeOriginal = selectedShape;
+    setShapeDraft(selectedShape);
+  }
+  export function cancelShapeDraft() {
+    if (!shapeDraft) return;
+    shapeOriginal = null;
+    shapeMove = null;
+    resizeStart = null;
+    setShapeDraft(null);
+  }
+  export function clearShapeEditing() {
+    cancelShapeDraft();
+    selectedShapeId = null;
+    touchShapeTap = null;
+    if (live && isShapeStroke(live)) { live = null; schedule(); }
+  }
+  function applyShapeDraft() {
+    const draft = shapeDraft, original = shapeOriginal;
+    if (!draft || shapeMove || resizeStart) return;
+    cancelShapeDraft();
+    if (original && (original !== selectedShape || sameShapeGeometry(draft, original))) return;
+    const next = copyPage(page);
+    if (original) next.strokes = next.strokes.map(stroke => stroke.id === draft.id ? draft : stroke);
+    else next.strokes.push(draft);
+    selectedShapeId = draft.id;
+    onchange(next);
+  }
+  function resizeDraft(handle: ShapeHandle, dx: number, dy: number, first: boolean) {
+    if (first && !shapeMove) resizeStart = shapeDraft;
+    if (resizeStart) setShapeDraft(resizeShape(resizeStart, handle, dx, dy, dimensions));
+  }
+  function finishResize(cancelled: boolean) {
+    if (cancelled && resizeStart) setShapeDraft(resizeStart);
+    resizeStart = null;
+  }
   function position(event: PointerEvent): Point {
     const rect = canvas.getBoundingClientRect();
     const pen = event.pointerType === 'pen';
     return [(event.clientX - rect.left + (pen ? stylus.offsetX : 0)) * dimensions.width / rect.width,
       (event.clientY - rect.top + (pen ? stylus.offsetY : 0)) * dimensions.height / rect.height,
       pen ? penPressure(event.pressure, stylus) : .5];
+  }
+  function shapePoint(point: Point): Point {
+    return [Math.max(0, Math.min(dimensions.width, point[0])), Math.max(0, Math.min(dimensions.height, point[1])), point[2]];
   }
   function bounds() { return selectionBounds(working || page, selected); }
   function paint() {
@@ -196,7 +270,9 @@
     const now = performance.now(); laser = laser.filter(p => now - p.time < 900);
     if (now >= sparkleUntil || !canTwinkle()) sparkleGroups = [];
     const box = bounds();
+    const draft = effectiveTool === 'shape' && (!shapeOriginal || baseExcludedShape === shapeOriginal.id) ? shapeDraft : null;
     let area = unionArea(live ? pointArea(live.points, Math.max(20, live.size * 5)) : null, pointArea(lasso, 5));
+    if (draft) area = unionArea(area, pointArea(strokeGeometryPoints(draft), Math.max(20, draft.size * 5)));
     area = unionArea(area, pointArea(laser.map(p => p.p), ink.size + 24));
     area = unionArea(area, pointArea(sparkleGroups.flatMap(group => group.particles.map(p => [p.x, p.y, .5] as Point)), 6));
     if (effectiveTool === 'recolor' && recolorPoint) area = unionArea(area, pointArea([recolorPoint], ink.size / 2 + 3));
@@ -214,6 +290,7 @@
     if (right > x && bottom > y) { ctx.clearRect(x, y, right - x, bottom - y); ctx.drawImage(base, x, y, right - x, bottom - y, x, y, right - x, bottom - y); }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (live) drawStroke(ctx, live);
+    if (draft) drawStroke(ctx, draft);
     if (effectiveTool === 'recolor' && recolorPoint) {
       ctx.save(); ctx.strokeStyle = ink.color; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.arc(recolorPoint[0], recolorPoint[1], ink.size / 2, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
@@ -254,7 +331,7 @@
   async function restoreBase() {
     renderedPage = null;
     const source = page, version = ++workingVersion, buffer = document.createElement('canvas'); await renderPage(buffer, source, ratio);
-    if (version === workingVersion) { base = buffer; renderedPage = source; fullPaint = true; schedule(); }
+    if (version === workingVersion && !shapeOriginal) { base = buffer; renderedPage = source; baseExcludedShape = null; fullPaint = true; schedule(); }
   }
   async function drawWorking() {
     if (!working) return;
@@ -279,6 +356,7 @@
     schedule();
   }
   function rejectCurrentTouches() {
+    touchShapeTap = null;
     if (!touches.size) return;
     // A contact admitted before the pen stays rejected until a new pointerdown.
     const touchPointer = activePointer !== null && touches.has(activePointer) ? activePointer : null;
@@ -324,16 +402,28 @@
       ontouchcontact?.(event.pointerId, true);
       if (touches.size >= 2) {
         previewEraser(null); shapeHold = null;
-        live = null; lasso = []; working = null; recolorPoint = null; smileyPoint = null; activePointer = null; gesturing = true; void restoreBase();
+        if (shapeMove) setShapeDraft(shapeMove.stroke);
+        shapeMove = null; touchShapeTap = null;
+        live = null; lasso = []; working = null; recolorPoint = null; smileyPoint = null; activePointer = null; gesturing = true;
+        if (!shapeDraft) void restoreBase();
         const pts = [...touches.values()]; lastPinch = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
         canvas.setPointerCapture(event.pointerId); schedule(); return;
       }
-      if (stylusOnly && effectiveTool !== 'hand') { canvas.setPointerCapture(event.pointerId); return; }
+      if (stylusOnly && effectiveTool !== 'hand') {
+        canvas.setPointerCapture(event.pointerId);
+        const point = position(event);
+        if (effectiveTool === 'shape' && !shapeDraft) touchShapeTap = { id: event.pointerId, start: point };
+        if (effectiveTool !== 'shape' || !shapeDraft || !shapeHit(shapeDraft, point, 10 / zoom)) return;
+      }
     }
     if (activePointer !== null || gesturing) return;
     stopGlitter();
     activePointer = event.pointerId; canvas.setPointerCapture(event.pointerId);
     const p = position(event); lastClient = [event.clientX, event.clientY];
+    if (effectiveTool === 'shape' && shapeDraft) {
+      if (!resizeStart && shapeHit(shapeDraft, p, 10 / zoom)) shapeMove = { start: p, stroke: shapeDraft };
+      return;
+    }
     if (effectiveTool === 'smiley') { smileyPoint = p; return; }
     const tape = [...(page.objects || [])].reverse().find(o => o.kind === 'tape' && objectHit(o, p));
     if (tape && ['hand', 'tape'].includes(effectiveTool)) { const next = copyPage(page); next.objects = next.objects?.map(o => o.id === tape.id && o.kind === 'tape' ? { ...o, revealed: !o.revealed } : o); onchange(next); activePointer = null; return; }
@@ -370,6 +460,10 @@
     }
     if (event.pointerType === 'touch' && touches.has(event.pointerId)) {
       const old = touches.get(event.pointerId)!; touches.set(event.pointerId, [event.clientX, event.clientY]);
+      if (touchShapeTap?.id === event.pointerId) {
+        const p = position(event);
+        if (Math.hypot(p[0] - touchShapeTap.start[0], p[1] - touchShapeTap.start[1]) * zoom > 5) touchShapeTap = null;
+      }
       if (touches.size >= 2) {
         const pts = [...touches.values()], distance = Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
         if (lastPinch > 0 && distance > 0) onzoom(distance / lastPinch,
@@ -393,6 +487,10 @@
     }
     if (effectiveTool === 'hand') { onpan(event.clientX - lastClient[0], event.clientY - lastClient[1]); lastClient = [event.clientX, event.clientY]; return; }
     const p = position(event);
+    if (effectiveTool === 'shape' && shapeDraft) {
+      if (shapeMove) setShapeDraft(moveShape(shapeMove.stroke, p[0] - shapeMove.start[0], p[1] - shapeMove.start[1], dimensions));
+      return;
+    }
     if (effectiveTool === 'laser') { laser.push({ p, time: performance.now() }); schedule(); return; }
     if (effectiveTool === 'eraser') { erase(p); return; }
     if (effectiveTool === 'recolor') {
@@ -408,7 +506,7 @@
       else lasso.push(p);
     } else if (effectiveTool === 'tape') lasso = [lasso[0], p];
     else if (live) {
-      if (effectiveTool === 'shape') live.points = [live.points[0], p];
+      if (effectiveTool === 'shape') live.points = [live.points[0], shapePoint(p)];
       else {
         const events = event.getCoalescedEvents?.() || [];
         for (const sample of events.length ? events : [event]) {
@@ -424,8 +522,33 @@
     if (pendingPen === event.pointerId) pendingPen = null;
     touches.delete(event.pointerId);
     if (gesturing) { if (touches.size === 0) { gesturing = false; lastPinch = 0; } return; }
+    if (touchShapeTap?.id === event.pointerId) {
+      const { start } = touchShapeTap;
+      touchShapeTap = null;
+      if (event.type === 'pointerup' && effectiveTool === 'shape' && !shapeDraft) pickShape(start);
+    }
     if (activePointer !== event.pointerId) return;
     activePointer = null; workingVersion++;
+    if (effectiveTool === 'shape') {
+      const cancelled = event.type !== 'pointerup';
+      if (shapeMove) {
+        const { start, stroke } = shapeMove;
+        if (cancelled) setShapeDraft(stroke);
+        else if (Number.isFinite(event.clientX)) {
+          const end = position(event);
+          setShapeDraft(moveShape(stroke, end[0] - start[0], end[1] - start[1], dimensions));
+        }
+        shapeMove = null;
+      } else if (!cancelled && live && isShapeStroke(live)) {
+        const start = live.points[0];
+        const end = Number.isFinite(event.clientX) ? position(event) : live.points.at(-1)!;
+        if (Math.hypot(end[0] - start[0], end[1] - start[1]) * zoom <= 5) pickShape(start);
+        else { selectedShapeId = null; setShapeDraft({ ...live, points: [shapePoint(start), shapePoint(end)] }); }
+      }
+      live = null;
+      schedule();
+      return;
+    }
     const placement = smileyPoint;
     smileyPoint = null;
     if (effectiveTool === 'smiley' && placement && event.type === 'pointerup' &&
@@ -440,7 +563,7 @@
     if (!cancelled && live) {
       const next = copyPage(page); next.strokes.push(live);
       // Text and study tape render above ink; appending directly would cover them.
-      if (renderedPage === page && page.texts.length === 0 && !page.objects?.some(object => object.kind === 'tape')) {
+      if (!baseExcludedShape && renderedPage === page && page.texts.length === 0 && !page.objects?.some(object => object.kind === 'tape')) {
         const ctx = base.getContext('2d')!; ctx.save(); ctx.setTransform(ratio, 0, 0, ratio, 0, 0); drawStroke(ctx, live); ctx.restore();
         appendHint = { source: page, count: page.strokes.length, id: live.id };
       }
@@ -478,3 +601,7 @@
   onpointerup={finish} onpointercancel={finish}
   onlostpointercapture={event => finish({ pointerId: event.pointerId, pointerType: event.pointerType, type: 'pointercancel' } as PointerEvent)}
   oncontextmenu={e => e.preventDefault()}></canvas>
+{#if effectiveTool === 'shape' && (shapeDraft || selectedShape)}
+  <ShapeEditOverlay stroke={(shapeDraft || selectedShape)!} editing={!!shapeDraft} {zoom}
+    onresize={resizeDraft} onresizeend={finishResize} oncancel={cancelShapeDraft} onapply={applyShapeDraft}/>
+{/if}

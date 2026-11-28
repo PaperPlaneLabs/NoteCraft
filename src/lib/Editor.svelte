@@ -24,6 +24,7 @@
     { notebook: Notebook; onback: () => void; saveState: string; onmessage: (message: string, error?: boolean) => void } = $props();
   let pageIndex = $state(0), tool = $state<Tool>('pen'), shape = $state<Shape>('rectangle'), filled = $state(false);
   let showPages = $state(false), readOnly = $state(false), collapsed = $state(false), selectedCount = $state(0);
+  let canEditShape = $state(false);
   const sections = $derived(sectionRanges(notebook.pages.length, notebook.sections ?? []));
   const activeSection = $derived(sections.find(section => pageIndex >= section.start && pageIndex < section.end));
   const unsectionedCount = $derived(sections[0]?.start ?? notebook.pages.length);
@@ -57,13 +58,7 @@
   let toolStrip = $state<HTMLDivElement>();
   let toolsMenuButton = $state<HTMLButtonElement>();
   let imageInput: HTMLInputElement;
-  let canvasView = $state<{
-    deleteSelection: () => void; copy: () => Clipping | undefined; paste: (c: Clipping) => void;
-    resizeSelection: (factor: number) => void; editSelection: () => void; select: (ids: string[]) => void;
-    finishInteraction: () => void;
-    viewPosition: () => PagePosition | null; restorePosition: (position: PagePosition) => Promise<void>;
-    scrollToPage: (index: number) => Promise<void>; sheetAt: (x: number, y: number) => HTMLDivElement | undefined;
-  }>();
+  let canvasView = $state<ReturnType<typeof NotebookPages>>();
   let zoomRevision = 0;
   let zoomFrame = 0;
   let queuedZoom: { factor: number; anchor?: [number, number]; pan: [number, number] } | null = null;
@@ -118,8 +113,8 @@
   });
   function history(id = page.id) { if (!histories.has(id)) histories.set(id, new PageHistory()); return histories.get(id)!; }
   function commit(next: Page) { const index = notebook.pages.findIndex(p => p.id === next.id); if (index < 0) return; next = immutablePage(next); history(next.id).record(notebook.pages[index], next); notebook.pages[index] = next; notebook.updated = Date.now(); historyRevision++; }
-  async function undo() { try { await flushNativeInk(); const previous = history().undo(page); if (previous) { notebook.pages[pageIndex] = previous; notebook.updated = Date.now(); historyRevision++; } } catch (error) { onmessage(String(error)); } }
-  async function redo() { try { await flushNativeInk(); const next = history().redo(page); if (next) { notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; } } catch (error) { onmessage(String(error)); } }
+  async function undo() { try { if (canvasView?.cancelShapeDraft()) return; await flushNativeInk(); const previous = history().undo(page); if (previous) { notebook.pages[pageIndex] = previous; notebook.updated = Date.now(); historyRevision++; } } catch (error) { onmessage(String(error)); } }
+  async function redo() { try { if (canvasView?.cancelShapeDraft()) return; await flushNativeInk(); const next = history().redo(page); if (next) { notebook.pages[pageIndex] = next; notebook.updated = Date.now(); historyRevision++; } } catch (error) { onmessage(String(error)); } }
   async function changePage(index: number) { selectedCount = 0; await canvasView?.scrollToPage(index); }
   function editBookmark(id: string) {
     const target = notebook.pages.find(p => p.id === id);
@@ -420,7 +415,7 @@
       } return;
     }
     if (!readOnly) { const choice = tools.find(t => t.shortcut?.toLowerCase() === event.key.toLowerCase()); if (choice) tool = choice.id; if ((event.key === 'Delete' || event.key === 'Backspace') && selectedCount) { event.preventDefault(); canvasView?.deleteSelection(); } }
-    if (event.key === 'Escape') { if (tool === 'smiley') tool = previousTool; menu = false; if (toolsMenu) { toolsMenu = false; toolsMenuButton?.focus(); } zoomMenu = false; searchOpen = false; }
+    if (event.key === 'Escape') { canvasView?.cancelShapeDraft(); if (tool === 'smiley') tool = previousTool; menu = false; if (toolsMenu) { toolsMenu = false; toolsMenuButton?.focus(); } zoomMenu = false; searchOpen = false; }
   }
   function closePopovers(event: PointerEvent) { const target = event.target as HTMLElement; if (!target.closest('.zoom-control')) zoomMenu = false; if (!target.closest('.notebook-options')) menu = false; if (!target.closest('.insert-options')) toolsMenu = false; }
   function recordPosition() {
@@ -559,7 +554,10 @@
           <span class="tool-hint"><Icon name={tool} size={20}/>{tool === 'image' ? 'Insert an image on this page' : tool === 'tape' ? 'Drag to hide an answer · Tap with Pan to reveal' : 'Tap the page to add ' + (tool === 'sticky' ? 'a sticky note' : tool === 'sticker' ? 'a sticker' : tool === 'table' ? 'a table' : 'text')}</span>
           {#if tool === 'image'}<button class="text-button" disabled={exporting} onclick={() => imageInput.click()}>Choose image</button>{/if}
         {:else}
-          {#if tool === 'shape'}<div class="shape-options">{#each ['rectangle', 'ellipse', 'line', 'triangle', 'arrow'] as s}<button class="icon-button" class:pressed={shape === s} aria-label={'Draw ' + s} onclick={() => shape = s as Shape}><Icon name={s === 'arrow' ? 'arrowshape' : s} size={21}/></button>{/each}</div><span class="divider"></span>{/if}
+          {#if tool === 'shape'}
+            <button class="text-button shape-edit-button" disabled={!canEditShape} onclick={() => canvasView?.editShape()}><Icon name="expand" size={17}/>Edit shape</button>
+            <div class="shape-options">{#each ['rectangle', 'ellipse', 'line', 'triangle', 'arrow'] as s}<button class="icon-button" class:pressed={shape === s} aria-label={'Draw ' + s} onclick={() => shape = s as Shape}><Icon name={s === 'arrow' ? 'arrowshape' : s} size={21}/></button>{/each}</div><span class="divider"></span>
+          {/if}
           <div class="width-options">{#each widths as width}<button class:chosen={ink.size === width} aria-label={'Stroke width ' + width} aria-pressed={ink.size === width} onclick={() => ink.size = width}><span style:width="27px" style:height={Math.min(width / (tool === 'highlighter' ? 5 : 1), 9) + 'px'}></span></button>{/each}</div>
           <span class="divider"></span>
           {#if tool === 'recolor'}<select class="compact-select" aria-label="Colour change target" bind:value={recolorTarget}>{#each recolorTargets as target}<option value={target.value}>{target.label}</option>{/each}</select>{/if}
@@ -661,7 +659,7 @@
         stylusOnly={preferences.stylusOnly} {readOnly} {zoom} dimmed={isDark() && preferences.dimPaper} {eraseMode} {eraseTarget} {recolorTarget}
         stylus={preferences.stylus}
         onchange={commit} oninsert={beginInsert} onedit={editItem} onpan={(dx, dy) => viewport.scrollBy(-dx, -dy)}
-        onzoom={zoomBy} onselect={count => selectedCount = count}/>
+        onzoom={zoomBy} onselect={count => selectedCount = count} onshapeselection={canEdit => canEditShape = canEdit}/>
     </div>
   </div>
 </div>

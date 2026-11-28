@@ -67,6 +67,25 @@ const shapeHits = [
   ['rectangle', 150, 100], ['ellipse', 150, 100], ['triangle', 150, 100],
   ['line', 150, 150], ['arrow', 185, 195],
 ] as const;
+
+it('keeps a drawn shape out of the page until confirmed and discards it on cancel', async () => {
+  const page = createPage('blank'), onchange = vi.fn();
+  const { component } = render(NotebookCanvas, { ...props(page, onchange), tool: 'shape' });
+  const canvas = screen.getByTestId('ink-canvas');
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 820, 1160);
+
+  await fireEvent.pointerDown(canvas, { pointerType: 'mouse', pointerId: 1, clientX: 100, clientY: 100 });
+  await fireEvent.pointerMove(canvas, { pointerType: 'mouse', pointerId: 1, clientX: 250, clientY: 200 });
+  await fireEvent.pointerUp(canvas, { pointerType: 'mouse', pointerId: 1, clientX: 250, clientY: 200 });
+
+  expect(component.hasShapeDraft()).toBe(true);
+  expect(onchange).not.toHaveBeenCalled();
+  component.cancelShapeDraft();
+  expect(component.hasShapeDraft()).toBe(false);
+  expect(page.strokes).toHaveLength(0);
+  expect(onchange).not.toHaveBeenCalled();
+});
+
 const shapeEraseCases = (['stroke', 'partial'] as const).flatMap(eraseMode =>
   shapeHits.map(([shape, clientX, clientY]) => ({ eraseMode, shape, clientX, clientY })));
 

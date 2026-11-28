@@ -61,6 +61,8 @@
 .tablet-editor .custom-colour{width:44px;height:44px;color:var(--secondary);border:1.5px dashed var(--border);border-radius:50%;margin:0 4px}
 .compact-select{min-height:44px;font-size:13px;color:var(--ink);background:var(--toolbar);border:0;max-width:145px;border-radius:8px;padding:0 8px}
 .tablet-editor .shape-options .icon-button{width:40px;height:44px}
+.tablet-editor .shape-edit-button{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+.tablet-editor .shape-edit-button:disabled{opacity:.45}
 .tablet-editor .editor-body{order:2;min-height:0}
 .tablet-editor .canvas-viewport{background:var(--workspace);scrollbar-color:var(--border) transparent}
 .tablet-editor .paper-stage{padding:24px;gap:0}

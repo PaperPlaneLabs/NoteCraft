@@ -11,13 +11,13 @@
   import type { RecolorTarget } from './recolor';
 
   let { pages, pageIndex = $bindable(0), viewport, topInset = 0, zoom, tool, ink, shape, filled, stylusOnly, stylus, readOnly, dimmed,
-    eraseMode, eraseTarget, recolorTarget = 'all', onchange, oninsert, onedit, onpan, onzoom, onselect }:
+    eraseMode, eraseTarget, recolorTarget = 'all', onchange, oninsert, onedit, onpan, onzoom, onselect, onshapeselection }:
     { pages: Page[]; pageIndex?: number; viewport: HTMLDivElement; topInset?: number; zoom: number; tool: Tool; ink: InkSettings;
       shape: Shape; filled: boolean; stylusOnly: boolean; stylus: StylusSettings; readOnly: boolean; dimmed: boolean;
       recolorTarget?: RecolorTarget; eraseMode: 'stroke' | 'partial'; eraseTarget: 'ink' | 'highlighter' | 'all';
       onchange: (page: Page) => void; oninsert: (point: Point) => void; onedit: (id: string) => void;
       onpan: (dx: number, dy: number) => void; onzoom: (factor: number, anchor?: [number, number], pan?: [number, number]) => void;
-      onselect: (count: number) => void } = $props();
+      onselect: (count: number) => void; onshapeselection: (canEdit: boolean) => void } = $props();
 
   type CanvasView = ReturnType<typeof NotebookCanvas>;
   const canvases = $state<Record<string, CanvasView | undefined>>({});
@@ -47,6 +47,7 @@
 
   function activate(index: number) {
     if (index === pageIndex) return;
+    active()?.clearShapeEditing(); onshapeselection(false);
     active()?.select([]); pageIndex = index; active()?.select([]); onselect(0);
   }
   function trackPointer(pointerId: number, index: number) {
@@ -71,7 +72,7 @@
       if (gap < distance) { distance = gap; nearest = index; }
     });
     if (visible.join() !== visibleIds.join()) visibleIds = visible;
-    if (selectCurrent) activate(nearest);
+    if (selectCurrent && !active()?.hasShapeDraft()) activate(nearest);
   }
   function schedule(selectCurrent = true) {
     selectOnFrame ||= selectCurrent;
@@ -132,6 +133,13 @@
   export function paste(clipping: Clipping) { active()?.paste(clipping); }
   export function resizeSelection(factor: number) { active()?.resizeSelection(factor); }
   export function editSelection() { active()?.editSelection(); }
+  export function editShape() { active()?.editShape(); }
+  export function cancelShapeDraft() {
+    const canvas = active();
+    if (!canvas?.hasShapeDraft()) return false;
+    canvas.cancelShapeDraft();
+    return true;
+  }
   export function select(ids: string[]) { active()?.select(ids); }
 </script>
 
@@ -143,12 +151,13 @@
       style:width={size.width * zoom + 'px'} onpointerdowncapture={event => { if (event.pointerType !== 'touch') trackPointer(event.pointerId, index); }}
       onpointerup={pointerEnd} onpointercancel={pointerEnd} onlostpointercapture={pointerEnd}>
       <div class="page-label" class:current={index === pageIndex}>Page {index + 1}</div>
-      <div bind:this={sheets[p.id]} class="paper-sheet" class:dimmed style:background={p.color} style:height={size.height * zoom + 'px'}>
+      <div bind:this={sheets[p.id]} class="paper-sheet" class:dimmed style:position="relative" style:background={p.color} style:height={size.height * zoom + 'px'}>
         {#if index === pageIndex || visibleIds.includes(p.id) || pinnedIds.includes(p.id)}
           <NotebookCanvas bind:this={canvases[p.id]} page={p} {tool} {ink} {shape} {filled} {stylusOnly} {stylus} {readOnly} {zoom}
             {eraseMode} {eraseTarget} {recolorTarget} {onchange} oninsert={point => { activate(index); oninsert(point); }}
             onedit={id => { activate(index); onedit(id); }} {onpan} {onzoom}
             ontouchcontact={(id, accepted) => accepted ? trackPointer(id, index) : releasePointer(id)}
+            onshapeselection={canEdit => { if (index === pageIndex) onshapeselection(canEdit); }}
             onselect={count => { if (index === pageIndex) onselect(count); }}/>
         {/if}
       </div>

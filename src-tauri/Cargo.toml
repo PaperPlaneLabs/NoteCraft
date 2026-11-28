@@ -1,6 +1,6 @@
 [package]
 name = "notecraft"
-version = "0.1.1"
+version = "0.1.2"
 description = "Tablet-first handwriting notes"
 authors = ["Pintu"]
 edition = "2021"
