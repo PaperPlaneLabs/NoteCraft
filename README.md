@@ -21,7 +21,7 @@ Completed page data is immutable. New strokes reuse existing point arrays, and u
 
 ## Android tablet
 
-Published [GitHub Releases](https://github.com/SujithChristopher/NoteCraft/releases) build and attach `NoteCraft-android-arm64.apk` for ARM64 tablets. The workflow runs when a release is published.
+Published [GitHub Releases](https://github.com/PaperPlaneLabs/NoteCraft/releases) build and attach `NoteCraft-android-arm64.apk` for ARM64 tablets. The workflow runs when a release is published.
 
 The release APK uses a temporary signing key generated on the runner. Export a notebook backup before switching from an existing installation or an earlier release APK. Android requires matching signing keys to install an update over an existing app.
 

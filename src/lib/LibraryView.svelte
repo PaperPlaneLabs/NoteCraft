@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { version } from '../../package.json';
   import KeepScreenOnSetting from './KeepScreenOnSetting.svelte';
   import ThemeButton from './ThemeButton.svelte';
   import { preferences } from './preferences.svelte';
@@ -127,7 +128,7 @@
     <div class="settings-info"><Icon name="book" size={28}/><p>Notebooks save automatically on this device. Export a backup to keep an extra copy or move them to another device.</p></div>
     <button class="secondary-button full-width" disabled={busy} onclick={onbackup}><Icon name="export" size={19}/>Export all notebooks</button>
     <button class="secondary-button full-width" disabled={busy} onclick={() => fileInput.click()}><Icon name="import" size={19}/>Import a backup or PDF</button>
-    <p class="fine-print">NoteCraft 0.3 · Works offline<br/>Notebook search includes typed text, sticky notes, tables and embedded PDF text.</p>
+    <p class="fine-print">NoteCraft {version} · Works offline<br/>Notebook search includes typed text, sticky notes, tables and embedded PDF text.</p>
   </Modal>
 {/if}
 {#if calibrationOpen}<StylusCalibration onclose={() => { calibrationOpen = false; settingsOpen = true; }}/>{/if}
