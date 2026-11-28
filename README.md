@@ -80,3 +80,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib
 - [Jetpack Ink](docs/jetpack-ink.md) for the Android handwriting path and test notes.
 - [Glitter ink](docs/glitter.md) and [stroke recolouring](docs/recolor.md).
 - [Tablet design references](docs/design-reference.md).
+
+## License
+
+NoteCraft is licensed under the [Apache License, Version 2.0](LICENSE).

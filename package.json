@@ -16,7 +16,7 @@
     "desktop:dev": "tauri dev",
     "icons": "tauri icon icon-source/icon-manifest.json && node icon-source/render-legacy-android.mjs"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "dependencies": {
     "@fontsource-variable/recursive": "^5.3.0",
     "@fontsource/caveat": "^5",
